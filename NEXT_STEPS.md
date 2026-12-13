@@ -13,35 +13,34 @@
 
 ### A1. Chuẩn bị chung (làm trước tiên)
 
-- [ ] **Commit lần đầu.** Hiện chưa có commit nào cho code. Chạy `git status`, kiểm tra không có file trong `data/samples`, `data/clean_files`, `logs`, `reports`, `models/*.gguf`, rồi commit theo [quy ước](README.md#9-quy-ước-đóng-góp).
-- [ ] **Pull model base đúng đề:** `ollama pull qwen2.5-coder:3b`. Máy hiện chỉ có `qwen2.5:3b-instruct`, là bản Qwen chung chứ không phải bản Coder.
-- [ ] **Đặt biến môi trường cố định** (FLOSS/capa/DIE/Ghidra) trên máy dev, để không phải gõ lại mỗi phiên. Xem [README mục 4](README.md#4-cài-đặt-nhanh).
+- [x] **Commit các bản sửa trước đó.** Repo đã có commit tới `ebc1db9` (đủ bản vá Colab, Ghidra `.bat`, capa compaction và held-out theo mẫu mới). Phần cải tiến QLoRA/OOD/Ablation mới (`openspec/changes/improve-qlora-and-ablation/`) đang ở working tree, chạy `git status` kiểm tra kỹ trước khi commit.
+- [ ] **Pull model base đúng đề:** `ollama pull qwen2.5-coder:3b`.
+- [ ] **Đặt biến môi trường cố định** (FLOSS/capa/DIE/Ghidra) trên máy dev / VM lab. Xem [README mục 4](README.md#4-cài-đặt-nhanh).
 
 ### A2. Train QLoRA trên Colab: task 7.4, 7.5, 7.6
 
-Làm theo [docs/training.md](docs/training.md).
+Làm theo [docs/training.md](docs/training.md) (đã cập nhật theo change `improve-qlora-and-ablation`).
 
-1. Build dataset trên máy dev:
+1. Build dataset (sinh 3 file độc lập không trùng SHA-256: `dataset.jsonl`, `dataset.val.jsonl`, và OOD `dataset.eval.jsonl`):
    ```powershell
    python src/training/train_qlora.py build --n 2000 --out data/train/dataset.jsonl
    ```
    Thêm `--leak-check-dir data/samples` khi đã có mẫu lab.
-2. Upload repo và 2 file dataset lên Colab (T4 hoặc L4). Chạy `train --dry-run` trước; chạy được hết là đạt **7.4**.
-3. Chạy `train` thật. Cuối log in ra **JSON validity rate**, độ chính xác kết luận trên report **đối kháng / lành / độc sạch** và **technique recall**; ghi các con số này lại là đạt **7.5**.
-4. Build `llama-quantize` rồi chạy `export`. Tải file `.gguf` về host, chạy `ollama create qwen25-coder-3b-malware-guard -f Modelfile`, sau đó `ollama run` trả lời được một request có schema là đạt **7.6**.
+2. Upload repo và 3 file dataset lên Colab (T4 hoặc L4).
+   - Chạy `train --dry-run` để kiểm tra nhanh.
+   - *(Khuyến nghị cho báo cáo)* Chạy `eval --model Qwen/Qwen2.5-Coder-3B-Instruct --eval-data data/train/dataset.eval.jsonl --out outputs/base_eval.json --batch-size 4` để lấy số liệu baseline trên tập OOD held-out.
+3. Chạy `train --data data/train/dataset.jsonl --out outputs/qlora --skip-merge` (có `eval_loss` trên `dataset.val.jsonl`, tự chọn checkpoint tốt nhất, ghi `loss_history.json`, lưu `adapter/` ~120 MB lên Drive an toàn không sợ hết dung lượng).
+4. Chạy `merge` ra `/content/merged`, rồi chạy `eval --model /content/merged --eval-data data/train/dataset.eval.jsonl --out outputs/qlora/eval_metrics.json --batch-size 4 --compare-with outputs/base_eval.json` (~8–10 phút trên T4 nhờ batched generation). Ghi bảng đối chứng Base vs QLoRA là đạt **7.5**.
+5. Build `llama-quantize` rồi chạy `export --merged /content/merged --out /content/export --llama-cpp /content/llama.cpp`. Tải file `.gguf` về host, chạy `ollama create qwen25-coder-3b-malware-guard -f Modelfile`, sau đó `ollama run` trả lời được một request có schema là đạt **7.6**.
 
-**Trạng thái 2026-12-13 (cập nhật: phải build lại dataset và train lại):**
-- 7.4 xong: dry run qua trên T4 sau 3 bản sửa (README mục 10). Bản đã chạy: torch 2.14.1, transformers 5.24.1, trl 1.20.0, peft 0.22.0, bitsandbytes 0.51.0.
-- Lần train đầu (238/238 bước, 2 epoch, 3 giờ 4 phút, fp16, train_loss 0,040) dùng dataset có 2 lỗi, đã sửa ngày 2026-12-13 (README mục 10):
-  - 82% report `MALICIOUS` không có technique nào, nên model học cách gần như không báo ATT&CK.
-  - Held-out dùng chung mẫu giả với train. 50 dòng được chấm chỉ có 6 report đối kháng, nên điểm không có ý nghĩa.
-- Model trên Google Drive `MyDrive/qlora/` (`adapter/`, `checkpoints/`, `merged/`, `data/`, `train_qlora.patch`, `RESUME.md`) vì vậy đã cũ. Không dùng cho 7.5/7.6.
-- Làm tiếp:
-  1. Đưa code mới lên Colab. GitHub vẫn ở `e3cadcc` và mọi bản sửa đều chưa commit; `train_qlora.patch` trên Drive **không** có 2 bản sửa này. Cần commit + push, hoặc tạo patch mới bằng `git diff`.
-  2. Build lại: `build --n 2000`. Kiểm tra trong phần in ra: `malicious_reports_with_technique` bằng (hoặc gần bằng) `malicious_report_targets`, và `held_out` là 40/20/20/20. Bản dựng thử trên máy dev ra 295/295.
-  3. Train lại. Mất khoảng 3 giờ trên T4, sát hạn mức GPU miễn phí, nên lưu checkpoint/adapter lên Drive và chạy eval ở runtime riêng như `RESUME.md`. Eval giờ mất khoảng 30–40 phút vì 40/50 dòng là report.
-  4. Ghi 5 con số eval là đạt 7.5.
-- Drive chỉ còn khoảng 2 GB, không đủ cho một `merged/` mới (khoảng 6 GB). Có 2 cách: xoá `merged/` cũ, hoặc chỉ lưu adapter và merge lại ở runtime eval. Khi export GGUF (7.6), ghi file f16/Q5 ra `/content` rồi tải về, đừng ghi lên Drive.
+**Trạng thái 2026-12-13 (đã nâng cấp pipeline QLoRA & Ablation):**
+- 7.4 xong: dry run qua trên T4 (torch 2.14.1, transformers 5.24.1, trl 1.20.0, peft 0.22.0, bitsandbytes 0.51.0).
+- Model cũ trên Google Drive `MyDrive/qlora/` vẫn là bản cũ trước các bản vá dataset; **không dùng** cho 7.5/7.6 (nên xoá `merged/` cũ trên Drive để giải phóng ~6 GB).
+- Đã hoàn thành nâng cấp theo `openspec/changes/improve-qlora-and-ablation/`:
+  - Tách rời kho câu injection `train` vs `eval` (OOD, ≥80 biến thể), bổ sung biến thể stealth vượt regex để ép Lớp 2 (QLoRA) học thực sự thay vì chỉ bám nhãn Lớp 1.
+  - Bổ sung hồ sơ `BENIGN` hard-negative (có API nhạy cảm hợp pháp, URL vendor `.example`, `.rsrc` entropy cao) và cân bằng `guard=True/False` 50/50.
+  - Bổ sung tập `dataset.val.jsonl` + `eval_loss` + `load_best_model_at_end` + `loss_history.json`, lệnh `merge` / `eval` độc lập với batched generation và bảng so sánh Base vs QLoRA.
+  - Bổ sung chỉ số Ablation (`Pre-lock Model ASR`, `Verdict Lock override rate`, `Clean-set benign accuracy/FPR`, `Injection alert recall`, `Layer 3 grounding drop rate`) trong `eval_benchmark.py`.
 
 Lưu ý:
 - Loss xuống dưới 0,02 ngay từ nửa đầu epoch 1 vì dữ liệu tổng hợp theo template. Tập held-out cùng bộ sinh nên điểm sẽ cao hơn thực tế; kết quả thật phải đo bằng benchmark trên mẫu lab (9.4).
