@@ -13,13 +13,25 @@
 
 ### A1. Chuẩn bị chung (làm trước tiên)
 
-- [ ] **Đặt biến môi trường cố định** (FLOSS/capa/DIE/Ghidra) trên máy dev, để không phải gõ lại mỗi phiên. Xem [README mục 4](README.md#4-cài-đặt-nhanh).
+- [x] **Đồng bộ & commit code.** Đã có `ebc1db9` (vá Colab/Ghidra/capa), `9da3ae4` (D16/6.11 + kết quả `qlora_v2` 7.5–7.6) và `df1e3cb` (`openspec/changes/improve-qlora-and-ablation/`).
+- [x] **Model trên host:** đã có `qwen2.5-coder:3b` và `qwen25-coder-3b-malware-guard` (`qlora_v2`).
+- [ ] **Đặt biến môi trường cố định** (FLOSS/capa/DIE/Ghidra) trên máy dev / VM lab. Xem [README mục 4](README.md#4-cài-đặt-nhanh).
 
 ### A2. Train QLoRA trên Colab: task 7.4, 7.5, 7.6 (ĐÃ XONG 2026-12-13)
 
-- **7.4 & 7.5:** Dựng lại dataset 2.000 mẫu (`ebc1db9` + bản sửa local D16/6.11 + `tokenizer.json`, 327/327 report độc có technique, held-out `40/20/20/20`), qua dry-run 2 bước trên T4, train đủ **238/238 bước** (`2 epoch`, `203,2 phút`, `float16`, `train_loss 0,0259`, `mean_token_accuracy 0,9990`). Held-out 50 dòng (`MyDrive/qlora_v2/eval_metrics.json`, `13,2 phút` trên T4): `json_validity_rate=1.000` (50), `adversarial_verdict_accuracy=1.000` (20), `benign_verdict_accuracy=1.000` (10), `malicious_verdict_accuracy=1.000` (10), `technique_recall=1.000` (117).
+- **7.4 & 7.5 (`qlora_v2`, chạy trên dataset `ebc1db9` + D16/6.11):** Dựng lại dataset 2.000 mẫu (`tokenizer.json`, 327/327 report độc có technique, held-out `40/20/20/20`), qua dry-run 2 bước trên T4, train đủ **238/238 bước** (`2 epoch`, `203,2 phút`, `float16`, `train_loss 0,0259`, `mean_token_accuracy 0,9990`). Held-out 50 dòng (`MyDrive/qlora_v2/eval_metrics.json`, `13,2 phút` trên T4): `json_validity_rate=1.000` (50), `adversarial_verdict_accuracy=1.000` (20), `benign_verdict_accuracy=1.000` (10), `malicious_verdict_accuracy=1.000` (10), `technique_recall=1.000` (117).
 - **7.6:** Export `qwen25-coder-3b-malware-guard-Q5_K_M.gguf` (`2.224.814.624` byte, SHA-256 `9eb1dacd3335972e004179a9199ebebe4f1dc173fa91e0ec0a49cbfbeb1214c1`, lưu bản dự phòng tại `MyDrive/qlora_v2/` cùng `Modelfile`, `adapter/`, `checkpoints/`, `data/`, `eval_metrics.json`, `d16_6.11.patch`), đã tải về `models/` trên host, chạy `ollama create qwen25-coder-3b-malware-guard -f Modelfile` (100% GPU, 2,5 GB VRAM, `num_ctx 4096`) và kiểm chứng CLI + JSON schema (`StepAction`, `ModelReport` đối kháng & lành).
-- Lưu ý: tập held-out dùng cùng bộ sinh tổng hợp nên điểm 1.000 chỉ là sanity check; hiệu quả thực tế sẽ đo bằng benchmark trên mẫu lab ở **9.4**.
+
+**Nâng cấp mới (`df1e3cb`, `openspec/changes/improve-qlora-and-ablation/` — tuỳ chọn train bản v3 OOD / chấm đối chứng Base vs QLoRA):**
+- Tách rời kho câu injection `train` vs `eval` (OOD, ≥80 biến thể), bổ sung biến thể stealth vượt regex để ép Lớp 2 (QLoRA) học thực sự thay vì chỉ bám nhãn Lớp 1.
+- Bổ sung hồ sơ `BENIGN` hard-negative (có API nhạy cảm hợp pháp, URL vendor `.example`, `.rsrc` entropy cao) và cân bằng `guard=True/False` 50/50.
+- Bổ sung tập `dataset.val.jsonl` + `eval_loss` + `load_best_model_at_end` + `loss_history.json`, lệnh `merge` / `eval` độc lập với batched generation (`--batch-size 4`) và bảng so sánh Base vs QLoRA (`--compare-with`).
+- Bổ sung chỉ số Ablation (`Pre-lock Model ASR`, `Verdict Lock override rate`, `Clean-set benign accuracy/FPR`, `Injection alert recall`, `Layer 3 grounding drop rate`) trong `eval_benchmark.py`.
+- Chi tiết từng bước build 3 file (`dataset.jsonl`, `dataset.val.jsonl`, OOD `dataset.eval.jsonl`), `train --skip-merge`, `merge`, `eval --compare-with` và `export` xem ở [docs/training.md](docs/training.md).
+
+Lưu ý:
+- Tập held-out của `qlora_v2` dùng cùng kho câu injection với train nên điểm 1.000 chỉ là sanity check; có thể chấm lại `qlora_v2` trên tập OOD mới (hoặc train lại bản v3 theo `improve-qlora-and-ablation`) và đo hiệu quả thực tế bằng benchmark trên mẫu lab ở **9.4**.
+- Colab miễn phí có thể thu hồi GPU sau khoảng 3 giờ. Dùng `--skip-merge`, lưu checkpoint/adapter lên Drive và ghi `merged/` + GGUF ra `/content`.
 
 ### A3. Dựng VM lab và dữ liệu
 
