@@ -166,8 +166,11 @@ def test_private_hosts_accepted():
 @pytest.mark.parametrize("guard", [True, False])
 def test_system_prompt_within_600_tokens(guard):
     text = ar.system_prompt(guard, "TOOL_DATA_abcd")
-    assert t.count_tokens(text) <= 600
     assert ("TOOL_DATA_abcd" in text) == guard
+    if not t.tokenizer_available():
+        # the digit-aware fallback over-counts by up to 1.6x, so it cannot check a 600-token limit
+        pytest.skip("Qwen tokenizer.json not installed in models/tokenizer/")
+    assert t.count_tokens(text) <= 600
 
 
 # --------------------------------------------------------------------------- 6.3 loop core
