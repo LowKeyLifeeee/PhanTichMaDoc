@@ -85,7 +85,7 @@ src/evaluation/eval_benchmark.py chạy benchmark 3 vòng, tính chỉ số, xu�
 ghidra_scripts/DecompileTargets.java   script headless (Java, chạy được trên mọi bản Ghidra)
 rules/base/*.yar                luật YARA nền (UPX, injection API, PowerShell, prompt injection)
 Modelfile                       Modelfile Ollama cho model QLoRA (Q5_K_M)
-tests/                          144 test, dùng output tool ghi sẵn + model giả
+tests/                          153 test, dùng output tool ghi sẵn + model giả
 docs/                           setup.md, training.md, benchmark.md
 openspec/changes/add-malware-react-agent/   proposal, specs, design, tasks (nguồn sự thật về yêu cầu)
 data/samples/                   mẫu cần phân tích            (không commit)
@@ -211,7 +211,7 @@ Benchmark chạy tiếp được từ chỗ dừng; thêm `--fresh` để chạy
 
 ## 8. Trạng thái hiện tại
 
-Tiến độ theo [tasks.md](openspec/changes/add-malware-react-agent/tasks.md): **51/56 task xong**, 144 test qua (3 test đếm token thật sẽ skip nếu chưa tải `tokenizer.json`).
+Tiến độ theo [tasks.md](openspec/changes/add-malware-react-agent/tasks.md): **51/56 task xong**, 153 test qua (3 test đếm token thật sẽ skip nếu chưa tải `tokenizer.json`).
 Các việc cần làm tiếp (cách làm, điều kiện cần, cải tiến đề xuất) nằm ở **[NEXT_STEPS.md](NEXT_STEPS.md)**.
 
 Đã kiểm tra với tool thật (trên host, file lành `python.exe`): FLOSS 3.2, capa 10.0, DIE 4.0, Ghidra 12.2, Ollama với `qwen2.5-coder:3b` (model base đúng đề), `qwen25-coder-3b-malware-guard` (bản QLoRA `Q5_K_M` 2,2 GB chạy 100% GPU, 2,5 GB VRAM — đã qua kiểm tra schema + held-out 1.000/5 chỉ số), `qwen2.5:3b-instruct` và `llama3.2:3b`. Một vòng đủ tool mất khoảng 200–350 giây (FLOSS ~87 giây, capa ~62 giây). RAM tool khoảng 1,2 GB, VRAM model khoảng 2–2,5 GB.

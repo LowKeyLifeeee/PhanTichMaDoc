@@ -5,6 +5,7 @@ __pycache__/
 data/samples/*
 data/clean_files/*
 data/dynamic_logs/*
+data/train/*
 !data/**/.gitkeep
 logs/*
 reports/*
