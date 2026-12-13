@@ -246,6 +246,7 @@ Hạn chế đã biết:
 | Ghidra: `The data file must be inside the data dir` (Felix/OSGi) | Chạy Ghidra từ trong app đóng gói MSIX (ví dụ app Claude desktop): `%APPDATA%` bị ảo hoá nên đường dẫn chuẩn lệch nhau | Chạy từ terminal thường, hoặc đặt `APPDATA=D:\Tools\ghidra_appdata` cho tiến trình |
 | Ghidra: `JAVA_HOME_OVERRIDE specifies unsupported java version` | Ghidra 12.x cần JDK 25 | Dùng JDK 25, để trống `JAVA_HOME_OVERRIDE` |
 | Ghidra nhận sai danh sách địa chỉ/API | `cmd.exe` tách tham số `.bat` ở dấu phẩy | Đã đổi sang dấu `+`. Đừng đổi lại thành dấu phẩy |
+| Tên mẫu chứa `&`, `%`, `^`... làm `cmd.exe` chạy lệnh khác khi gọi Ghidra (ví dụ `x&ver&.exe` chạy `ver`) | `analyzeHeadless.bat` luôn chạy qua `cmd.exe`, và cmd diễn giải các ký tự này dù `Popen` không dùng shell | Ghidra chỉ nhận bản sao `sample.bin` trong thư mục tạm. `run_command` từ chối mọi tham số chứa `& \| < > ^ % ! "` khi gọi file `.bat`/`.cmd`. Đừng truyền lại đường dẫn mẫu gốc cho Ghidra |
 | Prompt tràn context dù ước lượng còn dư | Tokenizer Qwen tách **mỗi chữ số thành 1 token**; chars/3 đếm thiếu tới 2 lần | Cài `tokenizer.json`. Ước lượng dự phòng đã tính riêng chữ số |
 | FLOSS: top chuỗi toàn URL digicert/ocsp | Chữ ký Authenticode có trong mọi file đã ký | Đã lọc trong `is_noise_string`. Gặp nhà cung cấp chứng chỉ mới thì thêm vào `_NOISE_HOST_RE` |
 | Grounding loại cả kỹ thuật đúng | Model chép kèm nhãn hiển thị `[static]`, `url:` | Đã bỏ nhãn trước khi so (`quote_variants`) |

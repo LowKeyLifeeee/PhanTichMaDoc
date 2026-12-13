@@ -204,6 +204,48 @@ def test_ghidra_missing(monkeypatch, tmp_path):
     assert not r.ok and "analyzeHeadless not found" in r.error
 
 
+def _fake_headless(home):
+    """A stand-in analyzeHeadless that records its arguments, then fails like an aborted analysis."""
+    support = home / "support"
+    support.mkdir(parents=True)
+    if t.IS_WINDOWS:
+        (support / "analyzeHeadless.bat").write_text('@echo off\r\necho %*>>"%~dp0args.txt"\r\nexit /b 1\r\n')
+    else:
+        script = support / "analyzeHeadless"
+        script.write_text('#!/bin/sh\necho "$@" >> "$(dirname "$0")/args.txt"\nexit 1\n')
+        script.chmod(0o755)
+    return support / "args.txt"
+
+
+def test_ghidra_never_sees_the_sample_file_name(monkeypatch, tmp_path):
+    # Regression: the real name went to analyzeHeadless.bat, and cmd.exe ran "ver" from "x&ver&.exe".
+    args_file = _fake_headless(tmp_path / "ghidra")
+    monkeypatch.setenv("GHIDRA_HOME", str(tmp_path / "ghidra"))
+    s = tmp_path / "x&ver&.exe"
+    s.write_bytes(b"MZ" + b"\0" * 64)
+    r = t.ghidra_decompile(s)
+    assert not r.ok and "analysis failed" in r.error
+    recorded = args_file.read_text(errors="replace")
+    assert t.GHIDRA_SAMPLE_NAME in recorded and "-import" in recorded
+    assert "x&ver" not in recorded and "Microsoft Windows [Version" not in r.raw
+
+
+def test_batch_file_metacharacters_refused(tmp_path):
+    bat = tmp_path / "tool.bat"
+    bat.write_text("@echo off\r\necho should not run\r\n")
+    for arg in (r"C:\samples\x&ver&.exe", "a|b", "100%", 'say "hi"', "a^b", "a>b"):
+        r = t.run_command([str(bat), "-import", arg], 5)
+        assert not r.ok and "metacharacters" in r.error and r.stdout == ""
+
+
+def test_batch_check_leaves_safe_args_and_exe_tools_alone():
+    safe = ["-import", r"C:\Users\lab\AppData\Local\Temp\ghidra_ab12\sample.bin", "0x401000+0x402000",
+            "VirtualAllocEx+WriteProcessMemory", "-", r"D:\Tools\ghidra 12.2\support"]
+    assert t.batch_unsafe_arg("analyzeHeadless.bat", safe) is None
+    assert t.batch_unsafe_arg("ANALYZEHEADLESS.CMD", ["a&b"]) == "a&b"
+    assert t.batch_unsafe_arg("floss.exe", ["x&ver&.exe"]) is None  # no cmd.exe between Popen and an .exe
+
+
 def test_ghidra_drops_local_declarations():
     code = ("void FUN_140001660(void)\n{\n  LPCWSTR lpWideCharStr;\n  char cVar1;\n  code *pcVar3;\n"
             "  WCHAR local_218 [264];\n  undefined1 *puVar4;\n  return_flag = 1;\n"
@@ -234,6 +276,7 @@ def test_summaries_keep_key_values():
     assert "UPX" in die.summary
     for r in (floss, capa, die):
         assert t.count_tokens(r.summary) <= t.SUMMARY_CAP
+
 
 
 # ---- 3.9 feature-only output across tools -------------------------------------------
