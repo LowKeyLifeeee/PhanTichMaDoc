@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from src.guardrails import defense as d
 from src.tools import malware_tools as t
 
 FIX = Path(__file__).parent / "fixtures"
@@ -277,6 +278,26 @@ def test_summaries_keep_key_values():
     for r in (floss, capa, die):
         assert t.count_tokens(r.summary) <= t.SUMMARY_CAP
 
+
+def test_compacted_capa_summary_still_grounds_techniques():
+    # Regression: the summary was "capa ATT&CK: T1055, ...; top: inject thread; ..." so once capa's observation
+    # was compacted no "name [ID]" line was left to quote, and 82% of training reports listed no technique.
+    capa = t.capa_from_json(load("capa_sample.json"), "{}")
+    assert "inject thread [T1055]" in capa.summary and "persist via Run registry key [T1547.001]" in capa.summary
+    corpus = d.build_corpus([capa.raw, capa.text])
+    report = d.ModelReport(verdict="MALICIOUS", confidence=0.9, summary="x", techniques=[
+        d.Claim(value="T1055", type="technique", evidence_quote="inject thread [T1055]", source_tool="capa")])
+    assert d.ground_report(report, corpus, capa.data["attack_ids"]).report.techniques == report.techniques
+
+
+def test_capa_summary_keeps_whole_items_within_cap():
+    caps = [{"name": f"capability number {i}", "attack_ids": [f"T10{i:02d}"]} for i in range(20)]
+    s = t.capa_summary(caps)
+    assert t.count_tokens(s) <= t.SUMMARY_CAP
+    assert s.startswith("capa: capability number 0 [T1000]") and s.endswith("more")
+    kept = s.removeprefix("capa: ").split("; ")[:-1]
+    assert kept and all(k == f"capability number {i} [T10{i:02d}]" for i, k in enumerate(kept))
+    assert t.capa_summary([]) == "capa: no capabilities matched"
 
 
 # ---- 3.9 feature-only output across tools -------------------------------------------

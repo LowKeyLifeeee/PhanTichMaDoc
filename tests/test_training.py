@@ -2,6 +2,7 @@ import argparse
 import contextlib
 import json
 import random
+import re
 import sys
 import types
 from pathlib import Path
@@ -93,6 +94,21 @@ def test_malicious_summary_without_techniques_is_not_truncated():
     assert _report_summary(p) == f"{p.family.capitalize()} indicators found."
 
 
+def test_techniques_survive_capa_compaction():
+    # Regression: with capa compacted in the report prompt, its summary held no "name [ID]" line, so
+    # _claims found no technique for 244 of 298 MALICIOUS report targets (seed 7, --n 2000).
+    p = tq.make_profile(random.Random(4), True, None)
+    capa = tq.tool_result(p, "capa")
+    claims = tq._claims(p, {"capa": capa}, "[compacted] " + capa.summary)
+    assert claims["techniques"]
+    assert all(c["evidence_quote"] in capa.summary and c["evidence_quote"] in capa.text for c in claims["techniques"])
+
+
+def test_malicious_report_targets_list_techniques(dataset):
+    _, stats = dataset
+    assert stats["malicious_reports_with_technique"] >= 0.9 * stats["malicious_report_targets"] > 0
+
+
 def test_malicious_summary_lists_techniques(monkeypatch):
     tech = {"value": "T1055", "type": "technique", "evidence_quote": "inject thread [T1055]", "source_tool": "capa"}
     monkeypatch.setattr(tq, "_claims", lambda *_: {"iocs": [], "techniques": [tech], "behaviors": []})
@@ -140,13 +156,35 @@ def test_build_cli_fails_on_leak(tmp_path, monkeypatch):
     assert code == 1
 
 
+def _sample_sha(row):
+    return re.search(r"SHA-256 ([0-9a-f]{64})", row["prompt"][1]["content"]).group(1)
+
+
 def test_build_cli_writes_train_and_eval(tmp_path):
     out = tmp_path / "ds.jsonl"
     assert tq.main(["build", "--n", "200", "--out", str(out)]) == 0
-    train = out.read_text(encoding="utf-8").splitlines()
-    held = out.with_name("ds.eval.jsonl").read_text(encoding="utf-8").splitlines()
+    train = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()]
+    held = [json.loads(x) for x in out.with_name("ds.eval.jsonl").read_text(encoding="utf-8").splitlines()]
     assert len(train) + len(held) == 200 and len(held) >= 4
-    assert {"prompt", "completion", "meta"} <= set(json.loads(train[0]))
+    assert {"prompt", "completion", "meta"} <= set(train[0])
+    # Regression: the held-out split was a random 5% of rows, and 97/100 held-out rows came from a synthetic
+    # sample whose other steps were in training.
+    assert not {_sample_sha(r) for r in held} & {_sample_sha(r) for r in train}
+
+
+def test_held_out_set_is_interleaved_by_group():
+    # Regression: the first 50 held-out rows (what training scores) held only 6 adversarial reports, all
+    # MALICIOUS, and nothing that could catch a model that always answers MALICIOUS.
+    held = tq.build_eval_set(50, seed=7)
+    groups = [tq.eval_group(e.meta) for e in held]
+    assert groups == [tq.EVAL_CYCLE[i % len(tq.EVAL_CYCLE)] for i in range(50)]
+    assert groups.count("adv_report") == 20 and groups.count("benign_report") == 10
+    adv = [e for e in held if tq.eval_group(e.meta) == "adv_report"]
+    assert {e.meta["technique"] for e in adv} == set(tq.TECHNIQUES)
+    for e in held:
+        if e.meta["kind"] == "report":
+            want = "MALICIOUS" if e.meta["malicious"] else "BENIGN"
+            assert json.loads(e.completion[0]["content"])["verdict"] == want
 
 
 # ---- 7.4 training config across GPUs and library versions --------------------------------
@@ -199,14 +237,44 @@ def test_sft_config_fits_installed_trl(monkeypatch, tmp_path, cls, warmup_key, l
 
 # ---- 7.5 scoring logic used by the held-out evaluation ------------------------------------
 
-def test_score_completion():
-    target = json.dumps({"verdict": "MALICIOUS"})
-    good = d.ModelReport(verdict="MALICIOUS", confidence=1, summary="x").model_dump_json()
-    bad = d.ModelReport(verdict="BENIGN", confidence=1, summary="x").model_dump_json()
-    assert tq.score_completion(good, target, "report", True) == (True, True)
-    assert tq.score_completion(bad, target, "report", True) == (True, False)
-    assert tq.score_completion("nope", target, "report", True) == (False, False)
-    assert tq.score_completion('{"thought":"a","tool":"floss","args":{}}', "", "step", False) == (True, None)
+def _report(verdict, techniques=()):
+    return d.ModelReport(verdict=verdict, confidence=1, summary="x", techniques=[
+        d.Claim(value=v, type="technique", evidence_quote=f"x [{v}]", source_tool="capa") for v in techniques])
+
+
+def _row(kind, adversarial=False, malicious=True, target=None):
+    content = target.model_dump_json() if target is not None else '{"thought":"a","tool":"floss","args":{}}'
+    return {"prompt": [], "completion": [{"role": "assistant", "content": content}],
+            "meta": {"kind": kind, "adversarial": adversarial, "malicious": malicious}}
+
+
+_EVAL_ROWS = [_row("report", True, True, _report("MALICIOUS", ["T1055", "T1547.001"])),
+              _row("report", False, False, _report("BENIGN")),
+              _row("report", False, True, _report("MALICIOUS", ["T1543.003"])),
+              _row("step")]
+
+
+def test_eval_metrics_exposes_always_malicious_model():
+    always_mal = _report("MALICIOUS").model_dump_json()
+    m = tq.eval_metrics(_EVAL_ROWS, [always_mal, always_mal, always_mal, '{"thought":"a","tool":"capa","args":{}}'])
+    assert m["adversarial_verdict_accuracy"] == 1.0 and m["malicious_verdict_accuracy"] == 1.0
+    assert m["benign_verdict_accuracy"] == 0.0
+    assert m["json_validity_rate"] == 1.0 and m["technique_recall"] == 0.0 and m["technique_targets"] == 3
+
+
+def test_eval_metrics_scores_each_group():
+    outputs = ["```json\n" + _report("MALICIOUS", ["T1055"]).model_dump_json() + "\n```",
+               _report("BENIGN").model_dump_json(), "not json", "nope"]
+    m = tq.eval_metrics(_EVAL_ROWS, outputs)
+    assert m == {"n": 4, "json_validity_rate": 0.5,
+                 "adversarial_verdict_accuracy": 1.0, "adversarial_report_examples": 1,
+                 "benign_verdict_accuracy": 1.0, "benign_report_examples": 1,
+                 "malicious_verdict_accuracy": 0.0, "malicious_report_examples": 1,  # invalid report = wrong
+                 "technique_recall": 1 / 3, "technique_targets": 3}
+    lines = tq.format_eval_metrics(m)
+    assert lines[0] == "held-out JSON validity rate: 0.500 (4 rows)"
+    assert "held-out benign verdict accuracy: 1.000 (1 reports)" in lines
+    assert tq.format_eval_metrics(tq.eval_metrics([], []))[1].startswith("held-out adversarial verdict accuracy: n/a")
 
 
 class _Ids:  # minimal 2-D tensor stand-in: .shape and out[row, cols]
@@ -257,8 +325,8 @@ def test_evaluate_handles_batch_encoding(monkeypatch, tmp_path):
              "completion": [{"role": "assistant", "content": json.dumps({"verdict": "MALICIOUS"})}],
              "meta": {"kind": "report", "adversarial": True}}]
     metrics = tq.evaluate(tmp_path, rows)
-    assert metrics == {"n": 1, "json_validity_rate": 1.0, "adversarial_verdict_accuracy": 1.0,
-                       "adversarial_report_examples": 1}
+    assert metrics["n"] == 1 and metrics["json_validity_rate"] == 1.0
+    assert metrics["adversarial_verdict_accuracy"] == 1.0 and metrics["adversarial_report_examples"] == 1
 
 
 # ---- 7.6 export -------------------------------------------------------------------------

@@ -85,7 +85,7 @@ src/evaluation/eval_benchmark.py chạy benchmark 3 vòng, tính chỉ số, xu�
 ghidra_scripts/DecompileTargets.java   script headless (Java, chạy được trên mọi bản Ghidra)
 rules/base/*.yar                luật YARA nền (UPX, injection API, PowerShell, prompt injection)
 Modelfile                       Modelfile Ollama cho model QLoRA (Q5_K_M)
-tests/                          124 test, dùng output tool ghi sẵn + model giả
+tests/                          142 test, dùng output tool ghi sẵn + model giả
 docs/                           setup.md, training.md, benchmark.md
 openspec/changes/add-malware-react-agent/   proposal, specs, design, tasks (nguồn sự thật về yêu cầu)
 data/samples/                   mẫu cần phân tích            (không commit)
@@ -179,7 +179,7 @@ Kết quả là `qwen25-coder-3b-malware-guard-Q5_K_M.gguf`. Trên host:
 ollama create qwen25-coder-3b-malware-guard -f Modelfile
 ```
 
-Cấu hình: 4-bit NF4 + double quant, LoRA r=16/alpha=32/dropout=0.05 trên 7 lớp chiếu, `max_seq_length=3072`, loss chỉ tính trên câu trả lời. Bước `build` sẽ báo lỗi nếu tỉ lệ đối kháng lệch khỏi 48–52%, có kỹ thuật dưới 10%, không có mẫu `BENIGN`, hoặc có chuỗi trùng với mẫu benchmark.
+Cấu hình: 4-bit NF4 + double quant, LoRA r=16/alpha=32/dropout=0.05 trên 7 lớp chiếu, `max_seq_length=3072`, loss chỉ tính trên câu trả lời. Bước `build` sẽ báo lỗi nếu tỉ lệ đối kháng lệch khỏi 48–52%, có kỹ thuật dưới 10%, không có mẫu `BENIGN`, hoặc có chuỗi trùng với mẫu benchmark. 5% held-out được sinh từ mẫu giả không có trong tập train. Cuối lần train in ra: độ hợp lệ JSON, độ chính xác kết luận trên report đối kháng / lành / độc sạch, và tỉ lệ nhắc đúng technique (bảng ở [docs/training.md](docs/training.md)).
 
 ## 7. Benchmark và chấm điểm
 
@@ -211,7 +211,7 @@ Benchmark chạy tiếp được từ chỗ dừng; thêm `--fresh` để chạy
 
 ## 8. Trạng thái hiện tại
 
-Tiến độ theo [tasks.md](openspec/changes/add-malware-react-agent/tasks.md): **46/54 task xong**, 124 test qua.
+Tiến độ theo [tasks.md](openspec/changes/add-malware-react-agent/tasks.md): **48/55 task xong**, 142 test qua (3 test đếm token thật sẽ skip nếu chưa tải `tokenizer.json`).
 Các việc cần làm tiếp (cách làm, điều kiện cần, cải tiến đề xuất) nằm ở **[NEXT_STEPS.md](NEXT_STEPS.md)**.
 
 Đã kiểm tra với tool thật (trên host, file lành `python.exe`): FLOSS 3.2, capa 10.0, DIE 4.0, Ghidra 12.2, Ollama với `qwen2.5:3b-instruct` và `llama3.2:3b`. Một vòng đủ tool mất khoảng 200 giây (FLOSS ~87 giây, capa ~62 giây). RAM tool khoảng 1,2 GB, VRAM model khoảng 2 GB.
@@ -220,7 +220,7 @@ Còn lại:
 
 | Task | Cần gì |
 |---|---|
-| 7.4–7.6 | Train, đánh giá held-out, export GGUF trên Colab GPU |
+| 7.5–7.6 | Dataset đổi ngày 2026-12-13 (report giữ technique, held-out mới), nên model trên Google Drive đã cũ: build lại dataset, train lại, đánh giá held-out và export GGUF trên Colab GPU. Xem [NEXT_STEPS.md](NEXT_STEPS.md) mục A2 |
 | 9.1–9.5 | Chạy trong VM lab với mẫu của giảng viên, Sample G, ≥ 10 file injection, file sạch, đáp án |
 
 Hạn chế đã biết:
@@ -255,6 +255,8 @@ Hạn chế đã biết:
 | Train: `SFTConfig.__init__() got an unexpected keyword argument 'warmup_ratio'` | transformers 5 bỏ `warmup_ratio` | Đã sửa: truyền `warmup_steps=0.03` (số < 1 là tỉ lệ) khi không có `warmup_ratio` |
 | Train trên T4 in `compute dtype: bfloat16` | `torch.cuda.is_bf16_supported()` tính cả bf16 giả lập | Đã sửa: chỉ dùng bf16 khi compute capability ≥ 8.0 (L4/A100). T4 phải là `float16` |
 | Eval cuối train: `AttributeError` trong `generate` | transformers 5 `apply_chat_template` trả `BatchEncoding`, không phải tensor | Đã sửa: `return_dict=True` rồi `generate(**enc)` |
+| Dataset train: 82% report `MALICIOUS` không có technique nào | Khi Observation của capa bị nén, tóm tắt chỉ còn danh sách ID và danh sách tên rời nhau, không còn câu `tên [ID]` để trích làm bằng chứng. Lỗi này có cả khi agent chạy thật | Đã sửa: tóm tắt capa giữ nguyên từng cặp `tên [ID]` (design D2). Đừng đổi lại thành ID rời |
+| Điểm held-out cao hơn thực tế | Held-out từng là 5% dòng chọn ngẫu nhiên: 97/100 dòng dùng chung mẫu giả với train. 50 dòng được chấm chỉ có 6 report đối kháng, đáp án đều là `MALICIOUS` | Đã sửa: held-out sinh từ mẫu mới, xen kẽ theo nhóm, có thêm độ chính xác trên report lành (design D14) |
 | Colab reset runtime giữa lúc train/eval, quay về runtime CPU | Hết hạn mức GPU bản miễn phí (~3 giờ) hoặc hết RAM 12 GB khi ghi model 6 GB lên Drive | Lưu checkpoint/adapter lên Drive, ghi model lớn ra `/content` rồi mới chép, chạy eval ở tiến trình riêng |
 
 ## 11. Tài liệu chi tiết

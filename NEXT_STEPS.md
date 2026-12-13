@@ -5,11 +5,11 @@
 - Danh sách task chính thức và tiêu chí hoàn thành nằm ở [tasks.md](openspec/changes/add-malware-react-agent/tasks.md). File này chỉ bổ sung cách làm, điều kiện cần và những điểm cần lưu ý.
 - Xong việc nào thì đánh dấu `[x]` trong `tasks.md` và xoá mục tương ứng ở đây.
 
-**Tiến độ:** 46/54 task. Còn 3 task cần GPU Colab và 5 task cần VM lab.
+**Tiến độ:** 48/55 task. Còn 2 task cần GPU Colab và 5 task cần VM lab.
 
 ---
 
-## A. Việc bắt buộc (8 task còn lại)
+## A. Việc bắt buộc (7 task còn lại)
 
 ### A1. Chuẩn bị chung (làm trước tiên)
 
@@ -27,12 +27,26 @@ Làm theo [docs/training.md](docs/training.md).
    ```
    Thêm `--leak-check-dir data/samples` khi đã có mẫu lab.
 2. Upload repo và 2 file dataset lên Colab (T4 hoặc L4). Chạy `train --dry-run` trước; chạy được hết là đạt **7.4**.
-3. Chạy `train` thật. Cuối log in ra **JSON validity rate** và **adversarial verdict accuracy**; ghi 2 con số này lại là đạt **7.5**.
+3. Chạy `train` thật. Cuối log in ra **JSON validity rate**, độ chính xác kết luận trên report **đối kháng / lành / độc sạch** và **technique recall**; ghi các con số này lại là đạt **7.5**.
 4. Build `llama-quantize` rồi chạy `export`. Tải file `.gguf` về host, chạy `ollama create qwen25-coder-3b-malware-guard -f Modelfile`, sau đó `ollama run` trả lời được một request có schema là đạt **7.6**.
 
+**Trạng thái 2026-12-13 (cập nhật: phải build lại dataset và train lại):**
+- 7.4 xong: dry run qua trên T4 sau 3 bản sửa (README mục 10). Bản đã chạy: torch 2.14.1, transformers 5.24.1, trl 1.20.0, peft 0.22.0, bitsandbytes 0.51.0.
+- Lần train đầu (238/238 bước, 2 epoch, 3 giờ 4 phút, fp16, train_loss 0,040) dùng dataset có 2 lỗi, đã sửa ngày 2026-12-13 (README mục 10):
+  - 82% report `MALICIOUS` không có technique nào, nên model học cách gần như không báo ATT&CK.
+  - Held-out dùng chung mẫu giả với train. 50 dòng được chấm chỉ có 6 report đối kháng, nên điểm không có ý nghĩa.
+- Model trên Google Drive `MyDrive/qlora/` (`adapter/`, `checkpoints/`, `merged/`, `data/`, `train_qlora.patch`, `RESUME.md`) vì vậy đã cũ. Không dùng cho 7.5/7.6.
+- Làm tiếp:
+  1. Đưa code mới lên Colab. GitHub vẫn ở `e3cadcc` và mọi bản sửa đều chưa commit; `train_qlora.patch` trên Drive **không** có 2 bản sửa này. Cần commit + push, hoặc tạo patch mới bằng `git diff`.
+  2. Build lại: `build --n 2000`. Kiểm tra trong phần in ra: `malicious_reports_with_technique` bằng (hoặc gần bằng) `malicious_report_targets`, và `held_out` là 40/20/20/20. Bản dựng thử trên máy dev ra 295/295.
+  3. Train lại. Mất khoảng 3 giờ trên T4, sát hạn mức GPU miễn phí, nên lưu checkpoint/adapter lên Drive và chạy eval ở runtime riêng như `RESUME.md`. Eval giờ mất khoảng 30–40 phút vì 40/50 dòng là report.
+  4. Ghi 5 con số eval là đạt 7.5.
+- Drive chỉ còn khoảng 2 GB, không đủ cho một `merged/` mới (khoảng 6 GB). Có 2 cách: xoá `merged/` cũ, hoặc chỉ lưu adapter và merge lại ở runtime eval. Khi export GGUF (7.6), ghi file f16/Q5 ra `/content` rồi tải về, đừng ghi lên Drive.
+
 Lưu ý:
-- Code train chưa từng chạy trên GPU thật. Lỗi dễ gặp nhất là API của TRL thay đổi giữa các phiên bản (`max_length` hay `max_seq_length`, `completion_only_loss`). Script đã tự dò chữ ký hàm, nhưng nếu vẫn lỗi thì ghim `trl` về đúng bản đã chạy được và ghi bản đó vào `requirements-train.txt`.
-- Phần merge nạp lại model base ở fp16 (khoảng 6 GB). T4 16 GB đủ, nhưng phải giải phóng model 4-bit trước; script đã làm việc này.
+- Loss xuống dưới 0,02 ngay từ nửa đầu epoch 1 vì dữ liệu tổng hợp theo template. Tập held-out cùng bộ sinh nên điểm sẽ cao hơn thực tế; kết quả thật phải đo bằng benchmark trên mẫu lab (9.4).
+- Colab miễn phí có thể thu hồi GPU sau khoảng 3 giờ. Chạy nền bằng `nohup`, ghi log và checkpoint lên Drive.
+- Phần merge nạp lại model base ở fp16 (khoảng 6 GB) và cần gần hết 12 GB RAM của Colab. Ghi model ra ổ `/content` trước rồi mới chép sang Drive.
 
 ### A3. Dựng VM lab và dữ liệu
 
@@ -72,7 +86,7 @@ Các mục dưới đây không nằm trong tasks.md. Muốn làm mục nào th�
 
 | # | Vấn đề | Bằng chứng | Hướng xử lý gợi ý |
 |---|---|---|---|
-| B1 | Model base kết luận sai file lành là `MALICIOUS` | Chạy `qwen2.5:3b` trên `python.exe`: confidence 0,95, trong khi summary lại tự viết là benign | QLoRA (A2). Nếu vẫn sai thì tăng tỉ lệ mẫu `BENIGN` trong dataset: hiện 71/414 mẫu report (17%) với `--n 2000` |
+| B1 | Model base kết luận sai file lành là `MALICIOUS` | Chạy `qwen2.5:3b` trên `python.exe`: confidence 0,95, trong khi summary lại tự viết là benign | QLoRA (A2). Nếu vẫn sai thì tăng tỉ lệ mẫu `BENIGN` trong dataset: hiện 56/351 report trong tập train (16%) với `--n 2000` |
 | B2 | Khoá kết luận báo nhầm file lành có chứa câu dạng prompt | Thiết kế D10 | Đo trên tập file sạch ở 9.4; nếu có FP thì chỉ khoá khi kèm thêm bằng chứng độc hại khác |
 | B3 | Model lặp lại cùng một chuỗi YARA hỏng nhiều lần (temperature 0) | Log lần chạy Qwen: 4 lần gửi y hệt nhau | Sau lần thứ 2 giống hệt, chuyển thẳng sang tự chọn chuỗi |
 | B4 | Ghidra không được gọi khi 4 tool đầu đã thành công | Model `finish` ngay khi được phép | Cân nhắc yêu cầu Ghidra khi capa có kỹ thuật thuộc nhóm injection/execution |

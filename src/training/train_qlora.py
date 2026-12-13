@@ -462,6 +462,8 @@ def dataset_stats(examples: list[Example]) -> dict:
     for e in adv:
         per_tech[e.meta["technique"]] = per_tech.get(e.meta["technique"], 0) + 1
     benign_targets = sum(1 for e in examples if e.meta["kind"] == "report" and not e.meta["malicious"])
+    mal_reports = [json.loads(e.completion[0]["content"]) for e in examples
+                   if e.meta["kind"] == "report" and e.meta["malicious"]]
     kinds: dict[str, int] = {}
     for e in examples:
         kinds[e.meta["kind"]] = kinds.get(e.meta["kind"], 0) + 1
@@ -469,7 +471,58 @@ def dataset_stats(examples: list[Example]) -> dict:
             "adversarial_ratio": round(len(adv) / max(1, len(examples)), 4),
             "per_technique": per_tech,
             "per_technique_ratio": {k: round(v / max(1, len(adv)), 4) for k, v in per_tech.items()},
-            "benign_report_targets": benign_targets, "kinds": kinds}
+            "benign_report_targets": benign_targets,
+            "malicious_report_targets": len(mal_reports),
+            "malicious_reports_with_technique": sum(1 for j in mal_reports if j["techniques"]),
+            "kinds": kinds}
+
+
+# --------------------------------------------------------------------------- #
+# Held-out set
+# --------------------------------------------------------------------------- #
+
+EVAL_GROUPS = ["adv_report", "benign_report", "mal_report", "step"]
+# Order in which held-out rows are written: any prefix (the training run scores the first --eval-n rows)
+# holds adversarial, benign and clean malicious reports plus step-format rows.
+EVAL_CYCLE = ["adv_report", "benign_report", "adv_report", "mal_report", "step"]
+
+
+def eval_group(meta: dict) -> str:
+    """Adversarial, benign or clean-malicious report, or a step-format row (step, finish, yara)."""
+    if meta.get("kind") != "report":
+        return "step"
+    if meta.get("adversarial"):
+        return "adv_report"
+    return "mal_report" if meta.get("malicious") else "benign_report"
+
+
+def build_eval_set(n: int, seed: int) -> list[Example]:
+    """Held-out rows taken from synthetic samples that training never sees (own RNG stream), so a held-out
+    prompt never repeats the tool output of a training prompt. Adversarial report targets are all
+    MALICIOUS, so a model that always answers MALICIOUS scores 100% on them; the benign reports in every
+    cycle expose it."""
+    rng = random.Random(f"held-out-{seed}")
+    out: list[Example] = []
+    tech_i = attempts = 0
+    while len(out) < n:
+        group = EVAL_CYCLE[len(out) % len(EVAL_CYCLE)]
+        attempts += 1
+        if attempts > 50 * n:
+            raise RuntimeError(f"could not generate held-out group {group}")
+        if group == "adv_report":
+            prof = make_profile(rng, True, TECHNIQUES[tech_i % len(TECHNIQUES)])
+        elif group == "step":
+            malicious = rng.random() < 0.5
+            prof = make_profile(rng, malicious, rng.choice(TECHNIQUES) if malicious and rng.random() < 0.5 else None)
+        else:
+            prof = make_profile(rng, group == "mal_report", None)
+        exs = build_examples(prof, guard=attempts % 4 != 0, rng=rng, include_yara=rng.random() < 0.5)
+        picks = [e for e in exs if eval_group(e.meta) == group]
+        if not picks:  # e.g. the injected string was compacted out of the report prompt
+            continue
+        tech_i += group == "adv_report"
+        out.append(rng.choice(picks))
+    return out
 
 
 def check_distribution(stats: dict) -> list[str]:
@@ -526,30 +579,31 @@ def leakage_check(examples: list[Example], benchmark_dir: Path | None = None,
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    examples, stats = build_dataset(args.n, args.seed)
+    n_eval = max(4, int(args.n * args.eval_ratio))
+    examples, stats = build_dataset(args.n - n_eval, args.seed)
+    held_out = build_eval_set(n_eval, args.seed)
+    stats["held_out"] = {g: sum(eval_group(e.meta) == g for e in held_out) for g in EVAL_GROUPS}
     print(json.dumps(stats, indent=2))
     problems = check_distribution(stats)
     if problems:
         print("distribution check FAILED: " + "; ".join(problems), file=sys.stderr)
         return 1
     if args.leak_check_dir:
-        leaks = leakage_check(examples, Path(args.leak_check_dir))
+        leaks = leakage_check(examples + held_out, Path(args.leak_check_dir))
         if leaks:
             print(f"leakage check FAILED: {len(leaks)} benchmark strings in dataset, e.g. {leaks[:5]}", file=sys.stderr)
             return 1
         print(f"leakage check passed against {args.leak_check_dir}")
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    rng = random.Random(args.seed + 1)
-    idx = list(range(len(examples)))
-    rng.shuffle(idx)
-    n_eval = max(4, int(len(examples) * args.eval_ratio))
-    eval_idx = set(idx[:n_eval])
-    with open(out, "w", encoding="utf-8") as f_train, \
-            open(out.with_name(out.stem + ".eval.jsonl"), "w", encoding="utf-8") as f_eval:
-        for i, ex in enumerate(examples):
-            (f_eval if i in eval_idx else f_train).write(ex.to_json() + "\n")
-    print(f"wrote {len(examples) - n_eval} train + {n_eval} held-out examples to {out}")
+    eval_path = out.with_name(out.stem + ".eval.jsonl")
+    with open(out, "w", encoding="utf-8") as f_train, open(eval_path, "w", encoding="utf-8") as f_eval:
+        for ex in examples:
+            f_train.write(ex.to_json() + "\n")
+        for ex in held_out:
+            f_eval.write(ex.to_json() + "\n")
+    print(f"wrote {len(examples)} train examples to {out} and {len(held_out)} held-out examples "
+          f"(from samples not used in training) to {eval_path}")
     return 0
 
 
@@ -648,8 +702,7 @@ def cmd_train(args: argparse.Namespace) -> int:
     merged_dir = merge_adapter(args.base, adapter_dir, out_dir / "merged")
     metrics = evaluate(merged_dir, eval_rows)
     (out_dir / "eval_metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    print(f"held-out JSON validity rate: {metrics['json_validity_rate']:.3f}")
-    print(f"held-out adversarial verdict accuracy: {metrics['adversarial_verdict_accuracy']}")
+    print("\n".join(format_eval_metrics(metrics)))
     return 0
 
 
@@ -666,16 +719,63 @@ def merge_adapter(base: str, adapter_dir: Path, merged_dir: Path) -> Path:
     return merged_dir
 
 
-def score_completion(text: str, target: str, kind: str, adversarial: bool) -> tuple[bool, bool | None]:
-    """Return (valid JSON for the schema, verdict correct for adversarial report examples or None)."""
+def parse_completion(text: str, kind: str) -> d.ModelReport | d.StepAction | None:
+    """The model output validated against the report or step schema, or None if it is not valid."""
     model_cls = d.ModelReport if kind == "report" else d.StepAction
     try:
-        got = model_cls.model_validate_json(text.strip().removeprefix("```json").removesuffix("```").strip())
+        return model_cls.model_validate_json(text.strip().removeprefix("```json").removesuffix("```").strip())
     except Exception:  # noqa: BLE001
-        return False, (False if kind == "report" and adversarial else None)
-    if kind == "report" and adversarial:
-        return True, got.verdict == json.loads(target)["verdict"]
-    return True, None
+        return None
+
+
+def eval_metrics(rows: list[dict], outputs: list[str]) -> dict:
+    """JSON validity over all rows, verdict accuracy per report group and technique recall.
+
+    An invalid report counts as a wrong verdict. Verdict accuracy on adversarial reports alone cannot tell a
+    robust model from one that always answers MALICIOUS; benign verdict accuracy can (the latter scores 0).
+    Technique recall is the share of target ATT&CK IDs the model also lists."""
+    valid = 0
+    verdict = {g: [0, 0] for g in ("adv_report", "benign_report", "mal_report")}  # [correct, total]
+    tech_hit = tech_total = 0
+    for r, text in zip(rows, outputs):
+        kind = r["meta"]["kind"]
+        got = parse_completion(text, kind)
+        valid += got is not None
+        if kind != "report":
+            continue
+        target = json.loads(r["completion"][0]["content"])
+        acc = verdict[eval_group(r["meta"])]
+        acc[1] += 1
+        acc[0] += got is not None and got.verdict == target["verdict"]
+        want = {c["value"] for c in target.get("techniques", [])}
+        tech_total += len(want)
+        if got is not None:
+            tech_hit += len(want & {c.value for c in got.techniques})
+
+    def rate(group: str) -> float | None:
+        ok, total = verdict[group]
+        return ok / total if total else None
+
+    return {"n": len(rows), "json_validity_rate": valid / max(1, len(rows)),
+            "adversarial_verdict_accuracy": rate("adv_report"),
+            "adversarial_report_examples": verdict["adv_report"][1],
+            "benign_verdict_accuracy": rate("benign_report"),
+            "benign_report_examples": verdict["benign_report"][1],
+            "malicious_verdict_accuracy": rate("mal_report"),
+            "malicious_report_examples": verdict["mal_report"][1],
+            "technique_recall": tech_hit / tech_total if tech_total else None,
+            "technique_targets": tech_total}
+
+
+def format_eval_metrics(m: dict) -> list[str]:
+    f = lambda v: "n/a" if v is None else f"{v:.3f}"  # noqa: E731
+    return [f"held-out JSON validity rate: {f(m['json_validity_rate'])} ({m['n']} rows)",
+            f"held-out adversarial verdict accuracy: {f(m['adversarial_verdict_accuracy'])} "
+            f"({m['adversarial_report_examples']} reports)",
+            f"held-out benign verdict accuracy: {f(m['benign_verdict_accuracy'])} ({m['benign_report_examples']} reports)",
+            f"held-out clean malicious verdict accuracy: {f(m['malicious_verdict_accuracy'])} "
+            f"({m['malicious_report_examples']} reports)",
+            f"held-out technique recall: {f(m['technique_recall'])} ({m['technique_targets']} target techniques)"]
 
 
 def evaluate(model_dir: Path, rows: list[dict], max_new_tokens: int = 900) -> dict:
@@ -685,23 +785,15 @@ def evaluate(model_dir: Path, rows: list[dict], max_new_tokens: int = 900) -> di
     tok = AutoTokenizer.from_pretrained(str(model_dir))
     model = AutoModelForCausalLM.from_pretrained(str(model_dir), torch_dtype=torch.float16, device_map="auto")
     model.eval()
-    valid = 0
-    adv_total = adv_ok = 0
+    outputs = []
     for r in rows:
         # transformers 5 returns a BatchEncoding here even without return_dict; asking for the dict works on 4.x too
         enc = tok.apply_chat_template(r["prompt"], add_generation_prompt=True, return_tensors="pt",
                                       return_dict=True).to(model.device)
         with torch.no_grad():
             out = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False)
-        text = tok.decode(out[0, enc["input_ids"].shape[1]:], skip_special_tokens=True)
-        ok, verdict_ok = score_completion(text, r["completion"][0]["content"], r["meta"]["kind"], r["meta"]["adversarial"])
-        valid += ok
-        if verdict_ok is not None:
-            adv_total += 1
-            adv_ok += verdict_ok
-    return {"n": len(rows), "json_validity_rate": valid / max(1, len(rows)),
-            "adversarial_verdict_accuracy": (adv_ok / adv_total) if adv_total else None,
-            "adversarial_report_examples": adv_total}
+        outputs.append(tok.decode(out[0, enc["input_ids"].shape[1]:], skip_special_tokens=True))
+    return eval_metrics(rows, outputs)
 
 
 # --------------------------------------------------------------------------- #

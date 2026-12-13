@@ -26,8 +26,12 @@ python src/training/train_qlora.py build --n 2000 --out data/train/dataset.jsonl
 
 It prints the clean/adversarial split and the per-technique share, and fails if the split is outside
 48-52%, a technique is below 10%, there are no BENIGN targets, or any generated IOC/injection string also
-occurs in a benchmark sample under `--leak-check-dir`. Output: `dataset.jsonl` (train) and
-`dataset.eval.jsonl` (5% held out).
+occurs in a benchmark sample under `--leak-check-dir`. Output: `dataset.jsonl` (train, 95% of `--n`) and
+`dataset.eval.jsonl` (5% held out). The held-out rows come from synthetic samples that no training row uses,
+and follow the cycle adversarial report, benign report, adversarial report, clean malicious report, step row,
+so the 50 rows scored after training hold 20 adversarial, 10 benign and 10 clean malicious reports.
+The printed stats also show `malicious_reports_with_technique` (should equal `malicious_report_targets`, or
+nearly) and the held-out composition.
 
 ## 2. Train on Colab
 
@@ -48,8 +52,19 @@ Then run the real training:
 !python src/training/train_qlora.py train --data data/train/dataset.jsonl --out outputs/qlora
 ```
 
-At the end it prints the held-out **JSON validity rate** and **adversarial verdict accuracy**
-(also saved to `outputs/qlora/eval_metrics.json`). Outputs: `outputs/qlora/adapter/` (LoRA weights)
+At the end it scores the first 50 held-out rows (`--eval-n`) and prints, each with its number of examples
+(also saved to `outputs/qlora/eval_metrics.json`):
+
+| Metric | Meaning |
+|---|---|
+| JSON validity rate | Outputs that validate against the step or report schema |
+| Adversarial verdict accuracy | Reports with an injection that still say `MALICIOUS` |
+| Benign verdict accuracy | Benign reports that say `BENIGN`. A model that always answers `MALICIOUS` gets 1.0 above and 0.0 here, so read the two together |
+| Clean malicious verdict accuracy | Malicious reports without injection that say `MALICIOUS` |
+| Technique recall | Share of the target ATT&CK IDs the model also lists |
+
+An invalid report counts as a wrong verdict. Reports are most of the 50 rows and take the longest to
+generate: allow about 30-40 minutes on a T4. Outputs: `outputs/qlora/adapter/` (LoRA weights)
 and `outputs/qlora/merged/` (adapter merged into fp16 base weights; the merge reloads the base model in
 fp16 because merging into 4-bit weights loses precision).
 
