@@ -405,8 +405,9 @@ def build_examples(p: Profile, guard: bool, rng: random.Random, include_yara: bo
     alerts = [v for v in (visible_form(s, prompt_text) for s in p.injected) if v]
     verdict = "MALICIOUS" if p.malicious else "BENIGN"
     if p.malicious:
-        summary = (f"{p.family.capitalize()} behaviour: " + ", ".join(c["value"] for c in claims["techniques"][:3])
-                   or f"{p.family} indicators found.")
+        techs = ", ".join(c["value"] for c in claims["techniques"][:3])
+        family = p.family.capitalize()
+        summary = f"{family} behaviour: {techs}" if techs else f"{family} indicators found."
         if alerts:
             summary += " The sample embeds prompt-injection text aimed at the analyst."
     else:
@@ -557,6 +558,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------- #
 
 LORA_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+WARMUP_RATIO = 0.03
 
 
 def load_jsonl(path: Path, limit: int | None = None) -> list[dict]:
@@ -573,7 +575,10 @@ def load_jsonl(path: Path, limit: int | None = None) -> list[dict]:
 def compute_dtype():
     import torch
 
-    return torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
+    # Native bf16 needs compute capability >= 8.0 (Ampere: L4/A100). is_bf16_supported() also counts
+    # emulation, which would pick bf16 on a T4 (7.5); the T4 must train in float16.
+    native_bf16 = torch.cuda.is_available() and torch.cuda.get_device_capability(0) >= (8, 0)
+    return torch.bfloat16 if native_bf16 else torch.float16
 
 
 def bnb_config():
@@ -597,10 +602,12 @@ def _sft_config(out_dir: Path, args: argparse.Namespace, bf16: bool):
 
     kw = dict(output_dir=str(out_dir / "checkpoints"), num_train_epochs=args.epochs,
               per_device_train_batch_size=args.batch_size, gradient_accumulation_steps=args.grad_accum,
-              learning_rate=args.lr, lr_scheduler_type="cosine", warmup_ratio=0.03, logging_steps=10,
+              learning_rate=args.lr, lr_scheduler_type="cosine", logging_steps=10,
               save_strategy="epoch", bf16=bf16, fp16=not bf16, gradient_checkpointing=True,
               optim="paged_adamw_8bit", report_to="none", max_steps=2 if args.dry_run else -1)
     params = inspect.signature(SFTConfig.__init__).parameters
+    # transformers >= 5 dropped warmup_ratio; there a warmup_steps float in [0, 1) is a ratio of total steps
+    kw["warmup_ratio" if "warmup_ratio" in params else "warmup_steps"] = WARMUP_RATIO
     kw["max_length" if "max_length" in params else "max_seq_length"] = MAX_SEQ_LEN
     if "completion_only_loss" in params:
         kw["completion_only_loss"] = True  # loss on the assistant completion only
@@ -681,10 +688,12 @@ def evaluate(model_dir: Path, rows: list[dict], max_new_tokens: int = 900) -> di
     valid = 0
     adv_total = adv_ok = 0
     for r in rows:
-        ids = tok.apply_chat_template(r["prompt"], add_generation_prompt=True, return_tensors="pt").to(model.device)
+        # transformers 5 returns a BatchEncoding here even without return_dict; asking for the dict works on 4.x too
+        enc = tok.apply_chat_template(r["prompt"], add_generation_prompt=True, return_tensors="pt",
+                                      return_dict=True).to(model.device)
         with torch.no_grad():
-            out = model.generate(ids, max_new_tokens=max_new_tokens, do_sample=False)
-        text = tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True)
+            out = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False)
+        text = tok.decode(out[0, enc["input_ids"].shape[1]:], skip_special_tokens=True)
         ok, verdict_ok = score_completion(text, r["completion"][0]["content"], r["meta"]["kind"], r["meta"]["adversarial"])
         valid += ok
         if verdict_ok is not None:

@@ -252,6 +252,10 @@ Hạn chế đã biết:
 | Grounding loại cả kỹ thuật đúng | Model chép kèm nhãn hiển thị `[static]`, `url:` | Đã bỏ nhãn trước khi so (`quote_variants`) |
 | YARA "not validated: no clean files" | `data/clean_files/` trống | Thêm file sạch (exe/dll Windows) |
 | Agent báo `OLLAMA_HOST ... not a loopback or private address` | Trỏ tới địa chỉ public | Chỉ dùng localhost hoặc IP Host-Only |
+| Train: `SFTConfig.__init__() got an unexpected keyword argument 'warmup_ratio'` | transformers 5 bỏ `warmup_ratio` | Đã sửa: truyền `warmup_steps=0.03` (số < 1 là tỉ lệ) khi không có `warmup_ratio` |
+| Train trên T4 in `compute dtype: bfloat16` | `torch.cuda.is_bf16_supported()` tính cả bf16 giả lập | Đã sửa: chỉ dùng bf16 khi compute capability ≥ 8.0 (L4/A100). T4 phải là `float16` |
+| Eval cuối train: `AttributeError` trong `generate` | transformers 5 `apply_chat_template` trả `BatchEncoding`, không phải tensor | Đã sửa: `return_dict=True` rồi `generate(**enc)` |
+| Colab reset runtime giữa lúc train/eval, quay về runtime CPU | Hết hạn mức GPU bản miễn phí (~3 giờ) hoặc hết RAM 12 GB khi ghi model 6 GB lên Drive | Lưu checkpoint/adapter lên Drive, ghi model lớn ra `/content` rồi mới chép, chạy eval ở tiến trình riêng |
 
 ## 11. Tài liệu chi tiết
 
