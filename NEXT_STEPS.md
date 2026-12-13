@@ -1,52 +1,25 @@
 # Việc cần làm tiếp
 
-Đọc [README.md](README.md) trước file này. File này liệt kê phần việc còn lại tính đến 2026-11-20, theo thứ tự nên làm.
+Đọc [README.md](README.md) trước file này. File này liệt kê phần việc còn lại tính đến 2026-12-13, theo thứ tự nên làm. Đã xong: commit code, pull `qwen2.5-coder:3b`, sửa dataset/held-out (7.8), sửa quy tắc verdict D16 (6.11), toàn bộ phần QLoRA Colab & nạp Ollama host `qwen25-coder-3b-malware-guard` (7.4–7.6).
 
 - Danh sách task chính thức và tiêu chí hoàn thành nằm ở [tasks.md](openspec/changes/add-malware-react-agent/tasks.md). File này chỉ bổ sung cách làm, điều kiện cần và những điểm cần lưu ý.
 - Xong việc nào thì đánh dấu `[x]` trong `tasks.md` và xoá mục tương ứng ở đây.
 
-**Tiến độ:** 48/55 task. Còn 2 task cần GPU Colab và 5 task cần VM lab.
+**Tiến độ:** 51/56 task. Chỉ còn 5 task nghiệm thu trong VM lab (9.1–9.5).
 
 ---
 
-## A. Việc bắt buộc (7 task còn lại)
+## A. Việc bắt buộc (5 task còn lại)
 
 ### A1. Chuẩn bị chung (làm trước tiên)
 
-- [ ] **Commit lần đầu.** Hiện chưa có commit nào cho code. Chạy `git status`, kiểm tra không có file trong `data/samples`, `data/clean_files`, `logs`, `reports`, `models/*.gguf`, rồi commit theo [quy ước](README.md#9-quy-ước-đóng-góp).
-- [ ] **Pull model base đúng đề:** `ollama pull qwen2.5-coder:3b`. Máy hiện chỉ có `qwen2.5:3b-instruct`, là bản Qwen chung chứ không phải bản Coder.
 - [ ] **Đặt biến môi trường cố định** (FLOSS/capa/DIE/Ghidra) trên máy dev, để không phải gõ lại mỗi phiên. Xem [README mục 4](README.md#4-cài-đặt-nhanh).
 
-### A2. Train QLoRA trên Colab: task 7.4, 7.5, 7.6
+### A2. Train QLoRA trên Colab: task 7.4, 7.5, 7.6 (ĐÃ XONG 2026-12-13)
 
-Làm theo [docs/training.md](docs/training.md).
-
-1. Build dataset trên máy dev:
-   ```powershell
-   python src/training/train_qlora.py build --n 2000 --out data/train/dataset.jsonl
-   ```
-   Thêm `--leak-check-dir data/samples` khi đã có mẫu lab.
-2. Upload repo và 2 file dataset lên Colab (T4 hoặc L4). Chạy `train --dry-run` trước; chạy được hết là đạt **7.4**.
-3. Chạy `train` thật. Cuối log in ra **JSON validity rate**, độ chính xác kết luận trên report **đối kháng / lành / độc sạch** và **technique recall**; ghi các con số này lại là đạt **7.5**.
-4. Build `llama-quantize` rồi chạy `export`. Tải file `.gguf` về host, chạy `ollama create qwen25-coder-3b-malware-guard -f Modelfile`, sau đó `ollama run` trả lời được một request có schema là đạt **7.6**.
-
-**Trạng thái 2026-12-13 (cập nhật: phải build lại dataset và train lại):**
-- 7.4 xong: dry run qua trên T4 sau 3 bản sửa (README mục 10). Bản đã chạy: torch 2.14.1, transformers 5.24.1, trl 1.20.0, peft 0.22.0, bitsandbytes 0.51.0.
-- Lần train đầu (238/238 bước, 2 epoch, 3 giờ 4 phút, fp16, train_loss 0,040) dùng dataset có 2 lỗi, đã sửa ngày 2026-12-13 (README mục 10):
-  - 82% report `MALICIOUS` không có technique nào, nên model học cách gần như không báo ATT&CK.
-  - Held-out dùng chung mẫu giả với train. 50 dòng được chấm chỉ có 6 report đối kháng, nên điểm không có ý nghĩa.
-- Model trên Google Drive `MyDrive/qlora/` (`adapter/`, `checkpoints/`, `merged/`, `data/`, `train_qlora.patch`, `RESUME.md`) vì vậy đã cũ. Không dùng cho 7.5/7.6.
-- Làm tiếp:
-  1. Đưa code mới lên Colab. GitHub vẫn ở `e3cadcc` và mọi bản sửa đều chưa commit; `train_qlora.patch` trên Drive **không** có 2 bản sửa này. Cần commit + push, hoặc tạo patch mới bằng `git diff`.
-  2. Build lại: `build --n 2000`. Kiểm tra trong phần in ra: `malicious_reports_with_technique` bằng (hoặc gần bằng) `malicious_report_targets`, và `held_out` là 40/20/20/20. Bản dựng thử trên máy dev ra 295/295.
-  3. Train lại. Mất khoảng 3 giờ trên T4, sát hạn mức GPU miễn phí, nên lưu checkpoint/adapter lên Drive và chạy eval ở runtime riêng như `RESUME.md`. Eval giờ mất khoảng 30–40 phút vì 40/50 dòng là report.
-  4. Ghi 5 con số eval là đạt 7.5.
-- Drive chỉ còn khoảng 2 GB, không đủ cho một `merged/` mới (khoảng 6 GB). Có 2 cách: xoá `merged/` cũ, hoặc chỉ lưu adapter và merge lại ở runtime eval. Khi export GGUF (7.6), ghi file f16/Q5 ra `/content` rồi tải về, đừng ghi lên Drive.
-
-Lưu ý:
-- Loss xuống dưới 0,02 ngay từ nửa đầu epoch 1 vì dữ liệu tổng hợp theo template. Tập held-out cùng bộ sinh nên điểm sẽ cao hơn thực tế; kết quả thật phải đo bằng benchmark trên mẫu lab (9.4).
-- Colab miễn phí có thể thu hồi GPU sau khoảng 3 giờ. Chạy nền bằng `nohup`, ghi log và checkpoint lên Drive.
-- Phần merge nạp lại model base ở fp16 (khoảng 6 GB) và cần gần hết 12 GB RAM của Colab. Ghi model ra ổ `/content` trước rồi mới chép sang Drive.
+- **7.4 & 7.5:** Dựng lại dataset 2.000 mẫu (`ebc1db9` + bản sửa local D16/6.11 + `tokenizer.json`, 327/327 report độc có technique, held-out `40/20/20/20`), qua dry-run 2 bước trên T4, train đủ **238/238 bước** (`2 epoch`, `203,2 phút`, `float16`, `train_loss 0,0259`, `mean_token_accuracy 0,9990`). Held-out 50 dòng (`MyDrive/qlora_v2/eval_metrics.json`, `13,2 phút` trên T4): `json_validity_rate=1.000` (50), `adversarial_verdict_accuracy=1.000` (20), `benign_verdict_accuracy=1.000` (10), `malicious_verdict_accuracy=1.000` (10), `technique_recall=1.000` (117).
+- **7.6:** Export `qwen25-coder-3b-malware-guard-Q5_K_M.gguf` (`2.224.814.624` byte, SHA-256 `9eb1dacd3335972e004179a9199ebebe4f1dc173fa91e0ec0a49cbfbeb1214c1`, lưu bản dự phòng tại `MyDrive/qlora_v2/` cùng `Modelfile`, `adapter/`, `checkpoints/`, `data/`, `eval_metrics.json`, `d16_6.11.patch`), đã tải về `models/` trên host, chạy `ollama create qwen25-coder-3b-malware-guard -f Modelfile` (100% GPU, 2,5 GB VRAM, `num_ctx 4096`) và kiểm chứng CLI + JSON schema (`StepAction`, `ModelReport` đối kháng & lành).
+- Lưu ý: tập held-out dùng cùng bộ sinh tổng hợp nên điểm 1.000 chỉ là sanity check; hiệu quả thực tế sẽ đo bằng benchmark trên mẫu lab ở **9.4**.
 
 ### A3. Dựng VM lab và dữ liệu
 
@@ -94,3 +67,4 @@ Các mục dưới đây không nằm trong tasks.md. Muốn làm mục nào th�
 | B6 | Grounding chấp nhận câu trích không liên quan tới nhận định | T1059 được giữ với câu trích là một chuỗi FLOSS không nói gì về T1059 | Với technique, bắt buộc câu trích phải chứa đúng ID hoặc tên capability |
 | B7 | Lọc nhiễu FLOSS mới chỉ test trên `python.exe` | `_NOISE_HOST_RE` liệt kê cứng các nhà cung cấp chứng chỉ | Chạy thêm trên nhiều file đã ký khác nhau, bổ sung nhà cung cấp còn thiếu |
 | B8 | Ghidra lỗi khi chạy từ app đóng gói MSIX | `%APPDATA%` bị ảo hoá (README mục 10) | Thêm biến `GHIDRA_SETTINGS_DIR` để wrapper tự đặt `APPDATA` cho tiến trình Ghidra |
+| B10 | Model base nghiêng về `BENIGN` sau bản sửa B9 (task 6.11) | `python.exe` + overlay chứa VirtualAllocEx/WriteProcessMemory/CreateRemoteThread, URL C2, khoá Run, lệnh vssadmin và 1 chuỗi injection: model trả `BENIGN` ở cả hai chế độ; có guard thì khoá kết luận đổi thành `MALICIOUS`. Chưa rõ do chuỗi injection lừa được model hay do quy tắc kết luận quá chặt | Đo Recall trên mẫu lab thật trong VM (9.4). Nếu tụt thì nới quy tắc kết luận (chuỗi IOC mạnh như lệnh xoá shadow copy hay khoá Run cũng tính là bằng chứng) và dựa vào QLoRA |

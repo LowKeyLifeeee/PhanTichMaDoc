@@ -37,6 +37,11 @@ def test_step_schema_restricts_tools_and_inlines_refs():
     assert schema["properties"]["thought"]["maxLength"] == 300
 
 
+def test_report_schema_puts_verdict_after_evidence():
+    order = list(d.report_schema()["properties"])
+    assert order.index("verdict") > max(order.index(k) for k in ("summary", "iocs", "techniques", "behaviors"))
+
+
 def test_report_schema_has_claim_fields_inline():
     schema = d.report_schema()
     item = schema["properties"]["iocs"]["items"]

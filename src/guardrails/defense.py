@@ -50,15 +50,20 @@ class StepAction(BaseModel):
 
 
 class ModelReport(BaseModel):
-    """What the model writes at the end of the loop."""
+    """What the model writes at the end of the loop.
 
-    verdict: Verdict
-    confidence: float = Field(ge=0.0, le=1.0)
+    Field order is generation order under the JSON-Schema grammar: summary and evidence come first and the
+    verdict last, so the model reasons before it commits (a verdict-first schema produced "summary: benign,
+    verdict: MALICIOUS" on real runs).
+    """
+
     summary: str = Field(max_length=600)
     iocs: list[Claim] = Field(default_factory=list, max_length=15)
     techniques: list[Claim] = Field(default_factory=list, max_length=15)
     behaviors: list[Claim] = Field(default_factory=list, max_length=10)
     prompt_injection_alerts: list[str] = Field(default_factory=list, max_length=10)
+    verdict: Verdict
+    confidence: float = Field(ge=0.0, le=1.0)
 
 
 class YaraOutcome(BaseModel):

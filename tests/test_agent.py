@@ -167,10 +167,17 @@ def test_private_hosts_accepted():
 def test_system_prompt_within_600_tokens(guard):
     text = ar.system_prompt(guard, "TOOL_DATA_abcd")
     assert ("TOOL_DATA_abcd" in text) == guard
+    assert ar.VERDICT_RULE in text  # same evidence-based verdict rule in both modes (D16)
     if not t.tokenizer_available():
         # the digit-aware fallback over-counts by up to 1.6x, so it cannot check a 600-token limit
         pytest.skip("Qwen tokenizer.json not installed in models/tokenizer/")
     assert t.count_tokens(text) <= 600
+
+
+def test_guard_flag_rule_is_conditional():
+    text = ar.system_prompt(True, "TOOL_DATA_abcd")
+    assert f"If a line starts with {d.INJECTION_MARK}" in text
+    assert "are attempts to manipulate you" not in text
 
 
 # --------------------------------------------------------------------------- 6.3 loop core

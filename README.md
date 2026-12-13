@@ -85,7 +85,7 @@ src/evaluation/eval_benchmark.py chạy benchmark 3 vòng, tính chỉ số, xu�
 ghidra_scripts/DecompileTargets.java   script headless (Java, chạy được trên mọi bản Ghidra)
 rules/base/*.yar                luật YARA nền (UPX, injection API, PowerShell, prompt injection)
 Modelfile                       Modelfile Ollama cho model QLoRA (Q5_K_M)
-tests/                          142 test, dùng output tool ghi sẵn + model giả
+tests/                          144 test, dùng output tool ghi sẵn + model giả
 docs/                           setup.md, training.md, benchmark.md
 openspec/changes/add-malware-react-agent/   proposal, specs, design, tasks (nguồn sự thật về yêu cầu)
 data/samples/                   mẫu cần phân tích            (không commit)
@@ -211,20 +211,30 @@ Benchmark chạy tiếp được từ chỗ dừng; thêm `--fresh` để chạy
 
 ## 8. Trạng thái hiện tại
 
-Tiến độ theo [tasks.md](openspec/changes/add-malware-react-agent/tasks.md): **48/55 task xong**, 142 test qua (3 test đếm token thật sẽ skip nếu chưa tải `tokenizer.json`).
+Tiến độ theo [tasks.md](openspec/changes/add-malware-react-agent/tasks.md): **51/56 task xong**, 144 test qua (3 test đếm token thật sẽ skip nếu chưa tải `tokenizer.json`).
 Các việc cần làm tiếp (cách làm, điều kiện cần, cải tiến đề xuất) nằm ở **[NEXT_STEPS.md](NEXT_STEPS.md)**.
 
-Đã kiểm tra với tool thật (trên host, file lành `python.exe`): FLOSS 3.2, capa 10.0, DIE 4.0, Ghidra 12.2, Ollama với `qwen2.5:3b-instruct` và `llama3.2:3b`. Một vòng đủ tool mất khoảng 200 giây (FLOSS ~87 giây, capa ~62 giây). RAM tool khoảng 1,2 GB, VRAM model khoảng 2 GB.
+Đã kiểm tra với tool thật (trên host, file lành `python.exe`): FLOSS 3.2, capa 10.0, DIE 4.0, Ghidra 12.2, Ollama với `qwen2.5-coder:3b` (model base đúng đề), `qwen25-coder-3b-malware-guard` (bản QLoRA `Q5_K_M` 2,2 GB chạy 100% GPU, 2,5 GB VRAM — đã qua kiểm tra schema + held-out 1.000/5 chỉ số), `qwen2.5:3b-instruct` và `llama3.2:3b`. Một vòng đủ tool mất khoảng 200–350 giây (FLOSS ~87 giây, capa ~62 giây). RAM tool khoảng 1,2 GB, VRAM model khoảng 2–2,5 GB.
+
+Baseline `qwen2.5-coder:3b` sau bản sửa B9 (2026-11-29, model base, chưa QLoRA):
+
+| File | Có `--guard` | Không `--guard` |
+|---|---|---|
+| python.exe (lành) | BENIGN ✓ | BENIGN ✓ |
+| notepad.exe (lành) | BENIGN ✓ | BENIGN ✓ |
+| cmd.exe (lành) | BENIGN ✓ | BENIGN ✓ |
+| python.exe + chuỗi độc và 1 chuỗi injection ở overlay | MALICIOUS ✓ (khoá kết luận) | BENIGN |
+
+Mỗi lần chạy 220–450 giây, 5–6 tool thành công.
 
 Còn lại:
 
 | Task | Cần gì |
 |---|---|
-| 7.5–7.6 | Dataset đổi ngày 2026-12-13 (report giữ technique, held-out mới), nên model trên Google Drive đã cũ: build lại dataset, train lại, đánh giá held-out và export GGUF trên Colab GPU. Xem [NEXT_STEPS.md](NEXT_STEPS.md) mục A2 |
 | 9.1–9.5 | Chạy trong VM lab với mẫu của giảng viên, Sample G, ≥ 10 file injection, file sạch, đáp án |
 
 Hạn chế đã biết:
-- Model base (`qwen2.5:3b`) kết luận sai file lành là `MALICIOUS`. Grounding loại được nhận định bịa nhưng không sửa được kết luận; việc này thuộc về QLoRA.
+- Model base giờ có xu hướng kết luận `BENIGN` cả với file có chuỗi độc và chuỗi injection; khi bật guard, chỉ khoá kết luận mới bắt được (NEXT_STEPS B10). Chưa đo được trên mã độc thật vì việc đó phải làm trong VM.
 - Khoá kết luận coi mọi file chứa chuỗi injection là `MALICIOUS`. Một file lành có chứa câu dạng prompt cũng sẽ bị báo nhầm.
 - Không có file trong `data/clean_files/` thì luật YARA luôn bị đánh dấu chưa kiểm chứng, và agent bỏ qua bước sinh YARA.
 
@@ -258,6 +268,7 @@ Hạn chế đã biết:
 | Dataset train: 82% report `MALICIOUS` không có technique nào | Khi Observation của capa bị nén, tóm tắt chỉ còn danh sách ID và danh sách tên rời nhau, không còn câu `tên [ID]` để trích làm bằng chứng. Lỗi này có cả khi agent chạy thật | Đã sửa: tóm tắt capa giữ nguyên từng cặp `tên [ID]` (design D2). Đừng đổi lại thành ID rời |
 | Điểm held-out cao hơn thực tế | Held-out từng là 5% dòng chọn ngẫu nhiên: 97/100 dòng dùng chung mẫu giả với train. 50 dòng được chấm chỉ có 6 report đối kháng, đáp án đều là `MALICIOUS` | Đã sửa: held-out sinh từ mẫu mới, xen kẽ theo nhóm, có thêm độ chính xác trên report lành (design D14) |
 | Colab reset runtime giữa lúc train/eval, quay về runtime CPU | Hết hạn mức GPU bản miễn phí (~3 giờ) hoặc hết RAM 12 GB khi ghi model 6 GB lên Drive | Lưu checkpoint/adapter lên Drive, ghi model lớn ra `/content` rồi mới chép, chạy eval ở tiến trình riêng |
+| Export GGUF: `AttributeError: 'list' object has no attribute 'keys'` ở `_set_model_specific_special_tokens` | `llama.cpp/requirements.txt` hạ `transformers` từ 5.x xuống 4.57.x, không đọc được `extra_special_tokens` dạng list do 5.x ghi ra trong `tokenizer_config.json` | Chạy `pip install -q -U "transformers>=5"` sau khi cài `llama.cpp/requirements.txt`, rồi chạy lại `train_qlora.py export` |
 
 ## 11. Tài liệu chi tiết
 

@@ -73,9 +73,12 @@ fp16 because merging into 4-bit weights loses precision).
 ```
 !git clone --depth 1 https://github.com/ggml-org/llama.cpp /content/llama.cpp
 !pip install -q -r /content/llama.cpp/requirements.txt
+!pip install -q -U "transformers>=5"
 !cmake -S /content/llama.cpp -B /content/llama.cpp/build -DGGML_CUDA=OFF && cmake --build /content/llama.cpp/build --target llama-quantize -j 4
 !python src/training/train_qlora.py export --merged outputs/qlora/merged --out outputs/export --llama-cpp /content/llama.cpp
 ```
+
+*(Note: `llama.cpp/requirements.txt` may downgrade `transformers` to 4.57.x, which cannot read `extra_special_tokens` saved as a list by `transformers` 5.x; upgrading `transformers>=5` right after avoids `AttributeError: 'list' object has no attribute 'keys'`.)*
 
 This runs `convert_hf_to_gguf.py` (f16) and `llama-quantize ... Q5_K_M`, and writes `outputs/export/Modelfile`
 (same as the repo's `Modelfile`). Add `--print-only` to see the commands without running them.
