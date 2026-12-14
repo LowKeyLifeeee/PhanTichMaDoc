@@ -6,11 +6,11 @@ Agent phân tích mã độc tự chủ theo vòng lặp ReAct (`Thought -> Acti
 
 > ## ⚠️ BẮT BUỘC ĐỌC TRƯỚC KHI ĐÓNG GÓP
 >
-> **Mọi hợp tác viên (người hoặc AI agent) phải đọc hết README này trước khi sửa code, chạy mẫu hay commit.**
+> **Mọi hợp tác viên  phải đọc hết README này trước khi sửa code, chạy mẫu hay commit.**
 > Phần [Quy tắc an toàn](#1-quy-tắc-an-toàn-không-ngoại-lệ) và [Quy ước đóng góp](#9-quy-ước-đóng-góp) là bắt buộc, không phải gợi ý.
 > Vi phạm quy tắc an toàn (chạy mẫu ngoài VM, gửi mẫu lên cloud, commit file mẫu) có thể gây lây nhiễm thật hoặc rò rỉ mẫu của giảng viên.
 >
-> Nếu bạn là AI agent (Claude Code, Codex, Copilot...): đọc README này và các file trong `openspec/changes/add-malware-react-agent/` trước khi làm bất cứ việc gì.
+
 
 ---
 
