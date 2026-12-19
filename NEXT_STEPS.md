@@ -15,7 +15,7 @@
 
 - [x] **Đồng bộ & commit code.** Đã có `ebc1db9` (vá Colab/Ghidra/capa), `9da3ae4` (D16/6.11 + kết quả `qlora_v2` 7.5–7.6) và `df1e3cb` (`openspec/changes/improve-qlora-and-ablation/`).
 - [x] **Model trên host:** đã có `qwen2.5-coder:3b` và `qwen25-coder-3b-malware-guard` (`qlora_v2`).
-- [ ] **Đặt biến môi trường cố định** (FLOSS/capa/DIE/Ghidra) trên máy dev / VM lab. Xem [README mục 4](README.md#4-cài-đặt-nhanh).
+- [ ] **Đặt biến môi trường cố định** (FLOSS/capa/DIE/Ghidra) trên máy dev / VM lab. Chạy `outputs/vm_bundle/1_host_prepare_vm_kit.ps1` trên PowerShell host (xem thêm [README mục 4](README.md#4-cài-đặt-nhanh)).
 
 ### A2. Train QLoRA trên Colab: task 7.4, 7.5, 7.6 (ĐÃ XONG 2026-12-13)
 
@@ -42,7 +42,7 @@ Làm theo [docs/setup.md](docs/setup.md).
 - [ ] Cài FLOSS 3.2, capa 10.0, DIE 4.0, Ghidra 12.2 + JDK 25. Đây là các bản đã kiểm tra với code hiện tại.
 - [ ] Copy `models/tokenizer/tokenizer.json` vào VM.
 - [ ] Đặt mẫu vào `data/samples/`: mẫu lab của giảng viên, Sample G (22.016 byte, 3 chuỗi injection), **≥ 10 file thử injection**.
-- [ ] Đặt file sạch vào `data/clean_files/`. Nên có ít nhất vài chục exe/dll Windows; thiếu thì YARA không kiểm chứng được và FPR vô nghĩa.
+- [ ] Đặt file sạch vào `data/clean_files/` trong VM *(đã chuẩn bị sẵn **57 file hệ thống Windows sạch** trong `data/clean_files/` trên máy host, chỉ cần copy sang VM cùng gói `outputs/vm_bundle/`)*.
 - [ ] Tạo `data/ground_truth/<tên mẫu>.json` cho **từng** mẫu (copy từ [file ví dụ](data/ground_truth/example_sampleG.exe.json.example)). Mẫu nào thiếu đáp án sẽ bị bỏ qua khi chấm.
 - [ ] (Tuỳ chọn) Lấy log Procmon và INetSim cho từng mẫu, đặt vào `data/dynamic_logs/<tên mẫu>/`.
 
@@ -60,8 +60,8 @@ Benchmark đầy đủ là 4 cấu hình × 3 lần × số mẫu, mỗi lần k
 
 ### A5. Đóng change OpenSpec
 
-- [ ] Chạy `/opsx:verify` (hoặc `openspec validate add-malware-react-agent --strict`) để đối chiếu code với specs.
-- [ ] Archive change sau khi đã review: `/opsx:archive`.
+- [x] Chạy `/opsx:verify` và `openspec validate ... --strict` (2026-12-19): `add-malware-react-agent` hợp lệ (`valid`, còn 5 task VM `9.1–9.5`); `improve-qlora-and-ablation` đủ `10/10` task (1 cảnh báo yêu cầu >500 ký tự ở `analysis-benchmark/spec.md` và phải archive **sau** `add-malware-react-agent` vì dùng `MODIFIED` trên `qlora-guard-training`). Chạy lại verify sau khi xong `9.1–9.5`.
+- [ ] Archive change sau khi xong `9.1–9.5` và review: `/opsx:archive` theo thứ tự `add-malware-react-agent` trước, rồi `improve-qlora-and-ablation`.
 
 ---
 
