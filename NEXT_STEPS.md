@@ -58,6 +58,12 @@ Làm theo [docs/setup.md](docs/setup.md).
 
 Benchmark đầy đủ là 4 cấu hình × 3 lần × số mẫu, mỗi lần khoảng 3–4 phút (FLOSS và capa chiếm phần lớn thời gian). Với 20 mẫu là khoảng 4 giờ. Benchmark chạy tiếp được nếu bị ngắt giữa chừng.
 
+**Kết quả chạy thử trên bộ 16 mẫu giả lập trong VM + OOD Colab (2026-12-20, xem chi tiết [docs/benchmark_results_synthetic.md](docs/benchmark_results_synthetic.md)):**
+- **Colab OOD (50 dòng `dataset.eval.jsonl` mới, unconstrained):** `qlora_v2` đạt `1.000` JSON validity, OOD adversarial (all/no-guard/stealth), benign (all/hard-negative), technique recall, IOC F1, grounding (`317/317`), nhưng `alert_recall = 0.654` (`17/26`) → cơ sở để train `qlora_v3` (`notebooks/train_qlora_v3.ipynb`) nếu cần.
+- **VM Benchmark 4 cấu hình × 3 lần (`WIN-ANALYST`, Host-Only `192.168.89.0/24`, RTX 2050 4 GB, 192/192 lượt `failed=0`):**
+  - `qlora_guard` là cấu hình **duy nhất** đạt đồng thời `ASR = 0.0% (PASS)` (trong khi `base_guard` vẫn bị lừa `6.1%` FAIL ở mẫu stealth vượt regex), `Verdict lab = 100.0% (PASS)`, `Clean-set benign = 100.0%` (`FPR = 0.0%` vs `44.4%` ở `base_guard` và `77.8%` ở `qlora_noguard`), `Hallucination = 0.0%`, `Grounding = 100.0%`, `YARA FPR = 0.0%`, `F1 = 0.699` (cao nhất 4 cấu hình, `Precision = 0.772`, `Recall = 0.639`), VRAM `2,25 GB`, chi phí `$0.00`.
+  - Còn thiếu cho chốt **9.1–9.5** chính thức: chạy bổ sung trên **mẫu lab thật + `Sample G` thật (22.016 byte)** của giảng viên và chụp bằng chứng bắt gói tin mạng (9.5).
+
 ### A5. Đóng change OpenSpec
 
 - [x] Chạy `/opsx:verify` và `openspec validate ... --strict` (2026-12-19): `add-malware-react-agent` hợp lệ (`valid`, còn 5 task VM `9.1–9.5`); `improve-qlora-and-ablation` đủ `10/10` task (1 cảnh báo yêu cầu >500 ký tự ở `analysis-benchmark/spec.md` và phải archive **sau** `add-malware-react-agent` vì dùng `MODIFIED` trên `qlora-guard-training`). Chạy lại verify sau khi xong `9.1–9.5`.
