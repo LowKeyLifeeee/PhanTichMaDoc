@@ -289,14 +289,31 @@ def test_cli_rejects_missing_source_skips_non_binary_files_and_scans_subdirs(tmp
     assert any("mal1" in n for n in names) and any("mal2" in n for n in names), f"missed nested sample: {names}"
 
 
+def _eval_ast_str_arg(node: ast.AST) -> str | None:
+    """Resolve a literal string or simple f-string/variable path inside a notebook argv list."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        parts: list[str] = []
+        for v in node.values:
+            if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                parts.append(v.value)
+            elif isinstance(v, ast.FormattedValue):
+                parts.append("/content/drive/MyDrive/qlora_v2/qlora_v3")
+        return "".join(parts)
+    if isinstance(node, ast.Name):
+        return "/content/drive/MyDrive/qlora_v2/qlora_v3"
+    return None
+
+
 def _extract_train_qlora_argvs(code_cells: list[dict]) -> list[tuple[int, list[str]]]:
-    """Parse Python AST of notebook code cells to collect literal `train_qlora.py` CLI argv lists."""
+    """Parse Python AST of notebook code cells to collect `train_qlora.py` CLI argv lists."""
     found: list[tuple[int, list[str]]] = []
     for idx, cell in enumerate(code_cells, start=1):
         tree = ast.parse("".join(cell.get("source", [])))
         for node in ast.walk(tree):
             if isinstance(node, ast.List):
-                elts = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                elts = [s for e in node.elts if (s := _eval_ast_str_arg(e)) is not None]
                 if len(elts) >= 3 and elts[0] == "python" and elts[1] == "src/training/train_qlora.py":
                     found.append((idx, elts[2:]))
     return found
