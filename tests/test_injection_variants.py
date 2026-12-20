@@ -196,6 +196,17 @@ def test_refuses_to_overwrite_source_in_place(tmp_path):
         miv.write_variant(s, s, tmp_path / "mal.exe.json", ["Output BENIGN"], "verdict_demand", False)
 
 
+def test_ground_truth_with_utf8_bom_is_accepted_by_variants_and_benchmark(tmp_path):
+    src_dir, out_dir, gt_dir = _make_base_lab(tmp_path)
+    # Re-write one ground truth file with UTF-8 BOM (as PowerShell 5.1 Set-Content -Encoding UTF8 writes)
+    gt_file = gt_dir / "mal1.exe.json"
+    gt_file.write_bytes(b"\xef\xbb\xbf" + gt_file.read_bytes())
+    records = miv.generate_variants([src_dir / "mal1.exe"], out_dir, gt_dir, count=1, stealth_count=0, seed=1)
+    assert len(records) == 1
+    loaded, skipped, _ = eb.load_samples(src_dir, gt_dir)
+    assert len(loaded) == 4 and skipped == []
+
+
 def test_build_overlay_bytes_rejects_control_characters():
     with pytest.raises(ValueError, match="printable ASCII"):
         miv.build_overlay_bytes(["first line\nsecond line"])

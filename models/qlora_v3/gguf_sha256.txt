@@ -1,0 +1,1 @@
+855e0705de74aa1fb2685dc1013f08094d4e591321f1108719c5e5a8212b3c30  qwen25-coder-3b-malware-guard-Q5_K_M.gguf (2224823008 bytes)

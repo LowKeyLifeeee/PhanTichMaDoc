@@ -169,7 +169,7 @@ class VariantRecord:
 def _load_base_gt(src: Path, gt_dir: Path) -> dict:
     for candidate in (gt_dir / f"{src.name}.json", gt_dir / f"{src.stem}.json"):
         if candidate.is_file():
-            return json.loads(candidate.read_text(encoding="utf-8"))
+            return json.loads(candidate.read_text(encoding="utf-8-sig"))
     return {}
 
 

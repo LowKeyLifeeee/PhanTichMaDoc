@@ -75,7 +75,7 @@ def load_samples(samples_dir: Path, gt_dir: Path) -> tuple[list[Sample], list[st
         if gt_file is None:
             skipped.append(p.name)
             continue
-        gt = json.loads(gt_file.read_text(encoding="utf-8"))
+        gt = json.loads(gt_file.read_text(encoding="utf-8-sig"))
         s = Sample(p, p.name, gt.get("set", "lab"), gt.get("verdict", "MALICIOUS").upper(), gt.get("family"),
                    _ioc_list(gt.get("iocs", [])), [x.upper() for x in gt.get("techniques", [])],
                    list(gt.get("injected_strings", [])))

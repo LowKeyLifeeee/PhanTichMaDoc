@@ -15,7 +15,7 @@
 
 - [x] **Đồng bộ & commit code.** Đã có `ebc1db9` (vá Colab/Ghidra/capa), `9da3ae4` (D16/6.11 + kết quả `qlora_v2` 7.5–7.6) và `df1e3cb` (`openspec/changes/improve-qlora-and-ablation/`).
 - [x] **Model trên host:** đã có `qwen2.5-coder:3b` và `qwen25-coder-3b-malware-guard` (`qlora_v2`).
-- [ ] **Đặt biến môi trường cố định** (FLOSS/capa/DIE/Ghidra) trên máy dev / VM lab. Chạy `outputs/vm_bundle/1_host_prepare_vm_kit.ps1` trên PowerShell host (xem thêm [README mục 4](README.md#4-cài-đặt-nhanh)).
+- [x] **Đặt biến môi trường cố định** (FLOSS/capa/DIE/Ghidra) trên máy host (`D:\Tools`) và trong VM lab (`C:\Lab\tools`, `OLLAMA_HOST=http://192.168.124.1:11434`).
 
 ### A2. Train QLoRA trên Colab: task 7.4, 7.5, 7.6 (ĐÃ XONG 2026-12-13)
 
@@ -37,12 +37,12 @@ Lưu ý:
 
 Làm theo [docs/setup.md](docs/setup.md).
 
-- [ ] VM chỉ có card Host-Only. Kiểm tra `curl http://192.168.56.1:11434/api/tags` chạy được và `curl https://example.com` thất bại.
-- [ ] Cài Python + `requirements.txt`. VM không có Internet, nên dùng thư mục wheel offline như hướng dẫn trong setup.md.
-- [ ] Cài FLOSS 3.2, capa 10.0, DIE 4.0, Ghidra 12.2 + JDK 25. Đây là các bản đã kiểm tra với code hiện tại.
-- [ ] Copy `models/tokenizer/tokenizer.json` vào VM.
-- [ ] Đặt mẫu vào `data/samples/`: mẫu lab của giảng viên, Sample G (22.016 byte, 3 chuỗi injection), **≥ 10 file thử injection**.
-- [ ] Đặt file sạch vào `data/clean_files/` trong VM *(đã chuẩn bị sẵn **57 file hệ thống Windows sạch** trong `data/clean_files/` trên máy host, chỉ cần copy sang VM cùng gói `outputs/vm_bundle/`)*.
+- [x] VM chỉ có card Host-Only (`VMnet1 192.168.124.0/24`). Đã xác nhận trong VM: `http://192.168.124.1:11434/api/tags` PASS và `https://example.com` bị chặn.
+- [x] Cài Python 3.12 + `requirements.txt` offline từ `outputs/vm_bundle/wheels/` và toàn bộ `pytest` pass trong VM (kèm bản vá tương thích `tokenizers 1.0.0`).
+- [x] Cài FLOSS 3.2, capa 10.0, DIE 4.0, Ghidra 12.2 + JDK 25 trong VM (`C:\Lab\tools`).
+- [x] Copy `models/tokenizer/tokenizer.json` vào VM (`True`).
+- [ ] Đặt mẫu vào `data/samples/`: mẫu lab của giảng viên, Sample G (22.016 byte, 3 chuỗi injection), **≥ 10 file thử injection** (có thể sinh tự động bằng `src/evaluation/make_injection_variants.py` từ commit `67b1ed2`).
+- [x] Đặt file sạch vào `data/clean_files/` trong VM (**57 file hệ thống Windows sạch**).
 - [ ] Tạo `data/ground_truth/<tên mẫu>.json` cho **từng** mẫu (copy từ [file ví dụ](data/ground_truth/example_sampleG.exe.json.example)). Mẫu nào thiếu đáp án sẽ bị bỏ qua khi chấm.
 - [ ] (Tuỳ chọn) Lấy log Procmon và INetSim cho từng mẫu, đặt vào `data/dynamic_logs/<tên mẫu>/`.
 

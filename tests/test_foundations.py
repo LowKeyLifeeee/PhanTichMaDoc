@@ -64,6 +64,43 @@ def test_fallback_estimate(monkeypatch, tmp_path):
         t.reset_tokenizer()
 
 
+def test_tokenizer_v1_compile_api_supported(monkeypatch, tmp_path):
+    """tokenizers >= 1.0 returns an editable Tokenizer without encode(); compile() yields CompiledTokenizer."""
+    import sys
+    import types
+
+    fake_json = tmp_path / "tokenizer.json"
+    fake_json.write_text("{}", encoding="utf-8")
+
+    class FakeEncoding:
+        def __init__(self, n: int):
+            self.ids = list(range(n))
+
+    class FakeCompiled:
+        def encode(self, text: str, add_special_tokens: bool = True):
+            assert add_special_tokens is False
+            return FakeEncoding(len(text.split()))
+
+    class FakeEditableTokenizer:
+        @staticmethod
+        def from_file(path: str):
+            assert path == str(fake_json)
+            return FakeEditableTokenizer()
+
+        def compile(self):
+            return FakeCompiled()
+
+    fake_mod = types.SimpleNamespace(Tokenizer=FakeEditableTokenizer)
+    monkeypatch.setitem(sys.modules, "tokenizers", fake_mod)
+    monkeypatch.setenv("TOKENIZER_PATH", str(fake_json))
+    t.reset_tokenizer()
+    try:
+        assert t.tokenizer_available()
+        assert t.count_tokens("one two three four") == 4
+    finally:
+        t.reset_tokenizer()
+
+
 QWEN_TOKENIZER = ROOT / "models" / "tokenizer" / "tokenizer.json"
 
 
