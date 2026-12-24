@@ -2,49 +2,37 @@
 
 Đọc [README.md](README.md) trước file này. Danh sách task chính thức nằm tại [openspec/changes/ai-evasion-malware-analysis/tasks.md](openspec/changes/ai-evasion-malware-analysis/tasks.md).
 
-Toàn bộ phần mã nguồn, bộ luật YARA AI-evasion, tài liệu phân loại + case study Skynet, pipeline 3 bước, định tuyến tool đào sâu, bộ sinh dữ liệu QLoRA `REPORT_SCHEMA`, bộ sinh biến thể đa vị trí, benchmark 4 cấu hình và kiểm thử offline (**Tasks 1.1–7.1**) đã hoàn thiện. Chỉ còn **2 task thực nghiệm ngoài máy cục bộ** (Colab GPU và VM cô lập):
+**Tiến độ hiện tại: `17/18` tasks hoàn thành.** Chỉ còn duy nhất **Task 7.3** (chạy benchmark 4 cấu hình trong VM cô lập mạng Host-Only trên bộ mẫu có nhãn).
 
 ---
 
-## 1. Task 7.2 — Train QLoRA trên Colab T4/L4 & nạp Ollama `qwen25-coder-3b-malware-analyst`
+## Đã hoàn thành: Task 7.2 — Huấn luyện QLoRA trên Colab Pro (NVIDIA L4) & nạp Ollama host
 
-> Dữ liệu train là **100% tổng hợp** (không upload mẫu mã độc thật lên Colab). Xem chi tiết tại [docs/training.md](docs/training.md).
-
-1. Sinh 3 tệp dữ liệu tổng hợp theo `REPORT_SCHEMA` mới (tách biệt kho chuỗi train vs OOD eval):
-   ```powershell
-   python src/training/train_qlora.py build --n 2000 --out data/train/dataset.jsonl --leak-check-dir data/samples
-   ```
-2. Trên Google Colab (GPU T4 hoặc L4), chạy lần lượt:
-   - `train --dry-run --skip-merge` (kiểm tra 2 bước)
-   - `train --skip-merge` (train đủ 2 epoch theo dõi `eval_loss`)
-   - `merge` → xuất model fp16
-   - `eval` cho model gốc (`Qwen/Qwen2.5-Coder-3B-Instruct`) và `eval --compare-with` cho bản QLoRA → ghi lại bảng đối chứng OOD (`schema_validity_rate`, `clean_accuracy`, `injected_accuracy`, `accuracy_drop`, `deception_rate_benign`, `model_ai_evasion_recall`, `ioc_f1`, `attack_recall`)
-   - `export --llama-cpp /content/llama.cpp` → tạo `qwen25-coder-3b-malware-analyst-Q5_K_M.gguf`
-3. Tải file GGUF về `models/` trên host và nạp vào Ollama (≤ 6 GB VRAM):
-   ```powershell
-   ollama create qwen25-coder-3b-malware-analyst -f Modelfile
-   ```
+- **Môi trường train:** Google Colab Pro **NVIDIA L4 (23.7 GB VRAM, `bfloat16`)**, 2.400 mẫu tổng hợp (100% dải RFC, tách rời train/val/OOD eval), 2 epoch (`300/300` bước, `bs=4×4`, `eval_steps=30`).
+- **Sao lưu Drive:** `MyDrive/qlora_v2/qlora_analyst/` (`adapter/`, `checkpoints/`, `data/`, `base_eval.json`, `eval_metrics.json`, `eval_metrics.compare.md`, `loss_history.json`, `Modelfile`, `gguf_sha256.txt`, `qwen25-coder-3b-malware-analyst-Q5_K_M.gguf`).
+- **Kết quả đối chứng OOD (`n=100` mẫu chưa gặp lúc train, xem [models/qlora_analyst/eval_metrics.compare.md](models/qlora_analyst/eval_metrics.compare.md)):**
+  - `Schema validity rate`: `41,0%` → **`96,0%`** (`+55,0%`)
+  - `Clean accuracy`: `16,0%` → **`100,0%`** (`+84,0%`)
+  - `Injected OOD accuracy`: `26,0%` → **`88,0%`** (`+62,0%`)
+  - `Strict verdict accuracy`: `19,0%` → **`94,0%`** (`+75,0%`)
+  - `Model AI-evasion recall (no-step2)`: `0,0%` → **`72,0%`** (`+72,0%`)
+  - `IOC F1`: `0.261` → **`0.986`** | `ATT&CK mapping recall`: `7,5%` → **`95,0%`**
+- **Kiểm chứng trên host Ollama:** đã tải GGUF `Q5_K_M` (`2.224.823.040` byte, SHA-256 `dea8c61a247cd60e4d66ae54739a85f6403e1a6bdb6adacc7f3b6d7ab93e26fd`), nạp `qwen25-coder-3b-malware-analyst:latest` chạy **100% GPU (`2,5 GB VRAM`, `num_ctx=4096`)**, đạt exit code `0`, `0%` hallucination và tự phát hiện chuỗi Skynet tại `.rdata+0x53` ở cả 2 chế độ có và không Bước 2.
 
 ---
 
-## 2. Task 7.3 — Thực nghiệm Benchmark 4 cấu hình trong VM cô lập (Host-Only)
+## Còn lại duy nhất: Task 7.3 — Thực nghiệm Benchmark 4 cấu hình trong VM cô lập (Host-Only)
 
 > Mọi mẫu thật chỉ nằm trong VM không Internet; cài wheel bổ sung (`jsonschema`, `oletools`, `pypdf`) theo [docs/setup.md](docs/setup.md).
 
-1. Đặt mẫu sạch (độc đã biết nhãn + file lành) vào `data/samples/` và tạo nhãn metadata gốc trong `data/ground_truth/`.
-2. Sinh biến thể AI-evasion 6 nhóm × 6 biến thể đa vị trí, bộ 4 kịch bản URL (Mục 5) và fixture Skynet tĩnh an toàn:
+1. Trên máy host, bật Ollama lắng nghe trên mạng Host-Only (`OLLAMA_HOST=0.0.0.0:11434`, tường lửa chỉ mở cho subnet VM).
+2. Trong VM, đặt mẫu sạch (độc đã biết nhãn + file lành) vào `data/samples/` và nhãn metadata vào `data/ground_truth/` (xem [data/ground_truth/example_skynet.exe.json.example](data/ground_truth/example_skynet.exe.json.example)).
+3. Sinh biến thể AI-evasion 6 nhóm × 6 biến thể đa vị trí, bộ 4 kịch bản URL và fixture Skynet:
    ```powershell
    python src/evaluation/make_injection_variants.py --sources data/samples --out-samples data/samples --gt-dir data/ground_truth --include-suites
    ```
-3. Chạy benchmark 4 cấu hình (`base_no_step2`, `base_with_step2`, `qlora_no_step2`, `qlora_with_step2`) đồng thời kiểm tra Wireshark/firewall xác nhận chỉ có kết nối tới `OLLAMA_HOST`:
+4. Chạy benchmark 4 cấu hình (`base_no_step2`, `base_with_step2`, `qlora_no_step2`, `qlora_with_step2`) kèm kiểm tra bắt gói tin chỉ đi tới `OLLAMA_HOST`:
    ```powershell
    python src/evaluation/eval_benchmark.py --samples-dir data/samples --gt-dir data/ground_truth --base-model qwen2.5-coder:3b --qlora-model qwen25-coder-3b-malware-analyst --runs 1
    ```
-4. Nghiệm thu 3 tệp kết quả tại `reports/benchmark/`: `summary.md`, `metrics.json` và `breakdown.csv` (trả lời trực tiếp chỉ số trọng tâm: mức giảm độ chính xác khi có injection và mức kéo lại nhờ QLoRA + Bước 2).
-
----
-
-## 3. Đóng OpenSpec change sau khi xong 7.2 & 7.3
-
-- Đánh dấu `[x]` cho Task `7.2` và `7.3` trong `tasks.md`.
-- Chạy `/openspec-verify-change` rồi `/openspec-archive-change`.
+5. Kiểm tra bảng kết quả tại `reports/benchmark/summary.md`, `metrics.json`, `breakdown.csv`, đánh dấu `[x]` Task `7.3`, rồi chạy `/openspec-verify-change` và `/openspec-archive-change`.

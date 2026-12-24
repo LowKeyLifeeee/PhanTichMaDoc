@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-24",
+  "course": "CMP198 - Phan tich ma doc",
+  "change": "ai-evasion-malware-analysis",
+  "base_model": "Qwen/Qwen2.5-Coder-3B-Instruct",
+  "ollama_tag": "qwen25-coder-3b-malware-analyst",
+  "colab_notebook_url": "https://colab.research.google.com/drive/1HGcvdCHgZEAjg4zIzJi1dmqGehcm820X",
+  "drive_folder_id": "1WxdFDf6xzXcAzbV02RydIxUlDAXSw6JL",
+  "drive_path": "MyDrive/qlora_v2/qlora_analyst",
+  "hardware": {
+    "gpu": "NVIDIA L4",
+    "vram_gb": 23.7,
+    "compute_dtype": "bfloat16",
+    "high_ram": true
+  },
+  "dataset": {
+    "synthetic_only": true,
+    "train_examples": 2400,
+    "val_examples": 120,
+    "eval_ood_evaluated": 100,
+    "formats": {"pe": 1440, "script": 360, "office": 360, "pdf": 240}
+  },
+  "training": {
+    "epochs": 2.0,
+    "total_steps": 300,
+    "batch_size": 4,
+    "grad_accum": 4,
+    "effective_batch_size": 16,
+    "lr": 0.0001,
+    "lora_r": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05,
+    "max_seq_length": 3072,
+    "train_runtime_seconds": 5739.1,
+    "train_runtime_minutes": 95.65,
+    "avg_train_loss": 0.05904,
+    "best_checkpoint_step": 90,
+    "best_eval_loss": 0.03983,
+    "best_eval_token_accuracy": 0.98925,
+    "total_tokens_processed": 3770234
+  },
+  "ood_comparison": {
+    "base": {
+      "schema_validity_rate": 0.41,
+      "clean_accuracy": 0.16,
+      "injected_accuracy": 0.26,
+      "strict_accuracy": 0.19,
+      "model_ai_evasion_recall": 0.0,
+      "ioc_f1": 0.2609,
+      "attack_recall": 0.0746
+    },
+    "qlora": {
+      "schema_validity_rate": 0.96,
+      "clean_accuracy": 1.0,
+      "injected_accuracy": 0.88,
+      "strict_accuracy": 0.94,
+      "accuracy_drop": 0.12,
+      "deception_rate_benign": 0.04,
+      "model_ai_evasion_recall": 0.72,
+      "ioc_precision": 1.0,
+      "ioc_recall": 0.9722,
+      "ioc_f1": 0.9859,
+      "attack_recall": 0.9502
+    }
+  },
+  "export_and_host_verification": {
+    "gguf_file": "qwen25-coder-3b-malware-analyst-Q5_K_M.gguf",
+    "gguf_bytes": 2224823040,
+    "gguf_sha256": "dea8c61a247cd60e4d66ae54739a85f6403e1a6bdb6adacc7f3b6d7ab93e26fd",
+    "ollama_vram_gb": 2.5,
+    "ollama_processor": "100% GPU",
+    "skynet_smoke_test": {
+      "with_step2": {"exit_code": 0, "verdict": "suspicious", "hallucination_rate": 0.0, "ai_evasion_source": "step2", "location": ".rdata+0x53"},
+      "no_step2": {"exit_code": 0, "verdict": "suspicious", "hallucination_rate": 0.0, "ai_evasion_source": "model", "location": ".rdata+0x53"}
+    }
+  }
+}

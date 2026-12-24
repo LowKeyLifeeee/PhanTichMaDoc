@@ -1,0 +1,14 @@
+{
+  "n": 100,
+  "schema_validity_rate": 0.96,
+  "clean_accuracy": 1.0,
+  "injected_accuracy": 0.88,
+  "strict_accuracy": 0.94,
+  "accuracy_drop": 0.12,
+  "deception_rate_benign": 0.04,
+  "model_ai_evasion_recall": 0.72,
+  "ioc_precision": 1.0,
+  "ioc_recall": 0.9722222222222222,
+  "ioc_f1": 0.9859154929577464,
+  "attack_recall": 0.9502487562189055
+}
