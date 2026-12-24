@@ -11,6 +11,6 @@ logs/*
 reports/*
 !logs/.gitkeep
 !reports/.gitkeep
-models/*.gguf
+*.gguf
 models/tokenizer/tokenizer.json
 outputs/
