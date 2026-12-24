@@ -1,83 +1,67 @@
-# Lab setup
+# Cài đặt môi trường phân tích tĩnh trong VM cô lập
 
-The agent and every analysis tool run **inside an isolated analysis VM** (Host-Only network, no NAT, no internet). Only Ollama runs on the host, so the 3B model uses the RTX 4050 without the VM needing extra RAM. Only extracted feature text goes from the VM to the host; the sample file never leaves the VM.
+Toàn bộ công cụ trích xuất tĩnh và agent chạy **bên trong VM cô lập mạng Host-Only** (không NAT, không Internet). Chỉ dịch vụ Ollama chạy trên máy host để tận dụng GPU cục bộ (RTX 4050 6 GB VRAM) mà VM không cần cấp thêm RAM; chỉ văn bản đặc trưng đã trích xuất đi qua mạng Host-Only, file mẫu tuyệt đối không rời khỏi VM.
 
+```text
++--------------------- Host (RTX 4050 6 GB) -----------------+
+|  ollama serve   (chỉ nhận kết nối từ 192.168.56.0/24)      |
+|  models: qwen2.5-coder:3b / qwen25-coder-3b-malware-analyst|
++------------------------- Host-Only 192.168.56.1 -----------+
+                              |   (không NAT, không Internet)
++---------------- Analysis VM 192.168.56.101 ----------------+
+|  python src/agent/agent_react.py --sample <file>           |
+|  pefile, FLOSS, oletools, pypdf, YARA, DIE, capa, Ghidra   |
+|  data/samples/, data/clean_files/, logs/, reports/         |
++------------------------------------------------------------+
 ```
-+--------------------- Host (RTX 4050) ---------------------+
-|  ollama serve   (OLLAMA_HOST=0.0.0.0:11434, firewall:     |
-|                  allow inbound only from 192.168.56.0/24) |
-+------------------------- vboxnet0 192.168.56.1 ----------+
-                              |  Host-Only (no NAT)
-+---------------- Analysis VM 192.168.56.101 --------------+
-|  python src/agent/agent_react.py --sample ... --guard     |
-|  FLOSS, capa, diec, Ghidra, YARA rules, samples, logs     |
-+-----------------------------------------------------------+
+
+## 1. Mạng VM cô lập (Host-Only)
+
+1. Gán duy nhất 1 card mạng **Host-Only** cho VM; gỡ bỏ toàn bộ card NAT/Bridged.
+2. Trên host, chỉ mở cổng `11434` cho dải Host-Only và chặn forward ra Internet.
+3. Trong VM, xác nhận `curl http://192.168.56.1:11434/api/tags` thành công và `curl https://example.com` bị chặn.
+
+Agent kiểm tra `OLLAMA_HOST` ngay khi khởi động và từ chối chạy nếu không phải địa chỉ loopback hoặc private (RFC 1918).
+
+## 2. Môi trường Python & cài wheel offline trong VM
+
+Trên máy có Internet, tải toàn bộ gói phụ thuộc (`pefile`, `yara-python`, `jsonschema`, `oletools`, `pypdf`, `pydantic`, `requests`, `psutil`, `tokenizers`, `pytest`):
+
+```powershell
+pip download -r requirements.txt -d wheels
 ```
 
-## 1. VM network
+Copy thư mục `wheels/` vào VM rồi cài hoàn toàn offline:
 
-1. Give the VM a single Host-Only adapter. Remove any NAT/bridged adapter.
-2. On the host, allow port 11434 only from the Host-Only subnet, and block forwarding from that subnet to the internet.
-3. Inside the VM, check that `curl http://192.168.56.1:11434/api/tags` works and that `curl https://example.com` fails.
-
-The agent refuses to start if `OLLAMA_HOST` is not a loopback or private (RFC 1918) address.
-
-## 2. Python environment (inside the VM)
-
-```
+```powershell
 python -m venv .venv
-.venv\Scripts\activate          # Linux: source .venv/bin/activate
-pip install -r requirements.txt
+.venv\Scripts\Activate.ps1
+pip install --no-index --find-links wheels -r requirements.txt
 ```
 
-Install packages from a local wheel folder copied into the VM if the VM has no package mirror: on a connected machine run `pip download -r requirements.txt -d wheels`, copy `wheels/`, then `pip install --no-index --find-links wheels -r requirements.txt`.
+Copy tệp tokenizer Qwen vào `models/tokenizer/tokenizer.json` (tải từ `Qwen/Qwen2.5-Coder-3B-Instruct`). Nếu chưa có file này, hệ thống tự dùng bộ ước lượng token dự phòng.
 
-Copy the Qwen tokenizer to `models/tokenizer/tokenizer.json` (from the `Qwen/Qwen2.5-Coder-3B-Instruct` model files). Without it the agent uses a digit-aware estimate (each digit = 1 token, Base64/hex runs at 1.2 chars/token, other text at 2.5 chars/token), which overcounts by 6-60% and so compacts the prompt earlier than needed.
+## 3. Công cụ phân tích tĩnh & biến môi trường
 
-## 3. Analysis tools
-
-| Tool | Install | Environment variable |
+| Công cụ / Thành phần | Biến môi trường | Mặc định / Ghi chú |
 |---|---|---|
-| FLOSS | standalone binary from the FLOSS GitHub releases | `FLOSS_PATH` (default `floss` on PATH), `FLOSS_TIMEOUT` (s, default 300) |
-| capa | standalone binary (bundles rules and signatures) | `CAPA_PATH` (default `capa`), `CAPA_RULES` and `CAPA_SIGS` (optional custom rule / signature dirs), `CAPA_TIMEOUT` (default 300) |
-| Detect It Easy | `diec` console binary from the DIE release | `DIEC_PATH` (default `diec`), `DIEC_TIMEOUT` (default 120) |
-| Ghidra | Ghidra 12.x + JDK 25 (Ghidra 11.x: JDK 21) | `GHIDRA_HOME` (folder containing `support/analyzeHeadless`), `GHIDRA_TIMEOUT` (s per headless run, default 300), `GHIDRA_SCRIPTS` (default `ghidra_scripts/`) |
-| YARA | `yara-python` (pip) | `YARA_RULES_DIR` (base rules, default `rules/base/`) |
+| FLOSS | `FLOSS_PATH`, `FLOSS_TIMEOUT` | `floss` trên PATH, timeout `300`s (gọi có điều kiện ở Bước 1) |
+| capa | `CAPA_PATH`, `CAPA_RULES`, `CAPA_SIGS`, `CAPA_TIMEOUT` | `capa` trên PATH, timeout `300`s (tool đào sâu cho PE) |
+| Detect It Easy (`diec`) | `DIEC_PATH`, `DIEC_TIMEOUT` | `diec` trên PATH, timeout `120`s (tool đào sâu khi PE packed/entropy cao) |
+| Ghidra headless | `GHIDRA_HOME`, `GHIDRA_TIMEOUT`, `GHIDRA_SCRIPTS` | `GHIDRA_HOME` chứa `support/analyzeHeadless`, timeout `300`s, `ghidra_scripts/` (chỉ chạy khi có địa chỉ nghi ngờ) |
+| YARA hành vi chung | `YARA_RULES_DIR` | `rules/base/` (chỉ chứa luật hành vi mã độc, **không** chứa luật AI-evasion) |
+| YARA AI-evasion | `AI_EVASION_YARA_DIR` | `rules/ai_evasion/` (chỉ chạy ở Bước 2) |
+| Ollama endpoint | `OLLAMA_HOST` | `http://127.0.0.1:11434` hoặc IP Host-Only `http://192.168.56.1:11434` |
+| Offline hash DB | `HASH_DB_PATH` | *(trống = ẩn tool `hash_lookup`)*; đường dẫn file JSON `{sha256: {...}}` offline |
+| File sạch kiểm FPR | `CLEAN_DIR` | `data/clean_files/` |
+| Tokenizer & ngân sách | `TOKENIZER_PATH`, `TOOL_TOKEN_CAP` | `models/tokenizer/tokenizer.json`, cap `450` token/tool (tối đa `600`) |
 
-Other variables:
+## 4. Cấu trúc dữ liệu cục bộ (không commit)
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama endpoint, e.g. `http://192.168.56.1:11434` |
-| `CLEAN_DIR` | `data/clean_files/` | Clean files used to reject false-positive YARA rules |
-| `DYNAMIC_LOG_DIR` | `data/dynamic_logs/` | Procmon / INetSim logs per sample |
-| `TOKENIZER_PATH` | `models/tokenizer/tokenizer.json` | Qwen tokenizer for exact token counts |
-| `TOOL_TOKEN_CAP` | `450` | Token cap per tool output (hard maximum 600) |
-
-## 4. Dynamic logs (manual detonation)
-
-The agent never runs a sample. To include dynamic behavior, detonate the sample yourself in a disposable snapshot and copy the logs:
-
-1. Revert the detonation VM to a clean snapshot. Point its DNS and default gateway to the INetSim VM (e.g. REMnux running `inetsim`).
-2. Start Procmon with a filter on the sample's process name, run the sample, wait 2-5 minutes, stop capture.
-3. Export Procmon as CSV with the default columns (`Time of Day, Process Name, PID, Operation, Path, Result, Detail`).
-4. Copy INetSim's `service.log` (and optionally `report.*.txt`) for that session.
-5. Put both in `data/dynamic_logs/<key>/` where `<key>` is the sample's SHA-256, file name, or file name without extension:
-
-```
-data/dynamic_logs/sampleG.exe/procmon.csv
-data/dynamic_logs/sampleG.exe/service.log
-```
-
-6. Revert the detonation VM.
-
-If no folder exists for a sample, the Procmon and INetSim tools report "no log available"; this is not counted as a tool error.
-
-## 5. Data layout
-
-```
-data/samples/            samples to analyze (lab set, Sample G, injection test set)
-data/clean_files/        known-clean binaries (FPR check for generated YARA rules)
-data/ground_truth/       one JSON label file per sample (see docs/benchmark.md)
-data/dynamic_logs/       optional Procmon/INetSim logs, see section 4
+```text
+data/samples/        mẫu mã độc, mẫu lành và biến thể AI-evasion (chỉ nằm trong VM)
+data/clean_files/    tập file hệ thống sạch để đo FPR của bộ luật YARA
+data/ground_truth/   nhãn metadata JSON theo từng mẫu (xem example_skynet.exe.json.example)
+logs/                audit log JSONL đầy đủ cho từng lượt phân tích
+reports/             báo cáo JSON chuẩn REPORT_SCHEMA và bảng benchmark
 ```

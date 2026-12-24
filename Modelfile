@@ -1,6 +1,6 @@
-FROM ./qwen25-coder-3b-malware-guard-Q5_K_M.gguf
+FROM ./qwen25-coder-3b-malware-analyst-Q5_K_M.gguf
 
-# ChatML template (Qwen2.5). Generation continues after the last non-assistant message.
+# ChatML template (Qwen2.5) for CMP198 malware analysis SLM
 TEMPLATE """{{- range $i, $_ := .Messages }}
 {{- $last := eq (len (slice $.Messages $i)) 1 -}}
 <|im_start|>{{ .Role }}

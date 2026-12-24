@@ -1,6 +1,9 @@
-# Agent runtime (runs inside the analysis VM)
+# Static analysis & agent runtime (runs inside the isolated analysis VM)
 pefile>=2023.2.7
 yara-python>=4.5
+jsonschema>=4.20
+oletools>=0.60
+pypdf>=4.0
 pydantic>=2.5
 requests>=2.31
 psutil>=5.9

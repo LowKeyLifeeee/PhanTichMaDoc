@@ -4,7 +4,6 @@ __pycache__/
 .pytest_cache/
 data/samples/*
 data/clean_files/*
-data/dynamic_logs/*
 data/train/*
 !data/**/.gitkeep
 logs/*

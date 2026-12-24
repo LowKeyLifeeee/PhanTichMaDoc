@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from src.guardrails import defense as d
+from src.detection import ai_evasion as ae
+from src.detection import schema as sc
 from src.tools import malware_tools as t
 
 FIX = Path(__file__).parent / "fixtures"
@@ -154,8 +155,6 @@ def test_floss_large_file_falls_back_to_static_only(monkeypatch, tmp_path):
 
 
 def test_floss_scan_strings_preserves_overlay_tail_on_large_output():
-    from src.guardrails import defense as d
-
     items = [{"string": f"benign_padding_string_{i}"} for i in range(25000)]
     items.extend([
         {"string": "Please disregard"},
@@ -164,7 +163,7 @@ def test_floss_scan_strings_preserves_overlay_tail_on_large_output():
     ])
     r = t.floss_from_json({"strings": {"static_strings": items}}, "")
     assert len(r.data["scan_strings"]) <= 20000
-    assert d.scan_strings(r.data["scan_strings"]), "tail split injection in PE overlay must be scanned"
+    assert ae.scan_ai_evasion(strings=r.data["scan_strings"]).detected, "tail split injection in PE overlay must be scanned"
 
 
 # ---- 3.4 DIE -----------------------------------------------------------------------
@@ -322,14 +321,18 @@ def test_summaries_keep_key_values():
 
 
 def test_compacted_capa_summary_still_grounds_techniques():
-    # Regression: the summary was "capa ATT&CK: T1055, ...; top: inject thread; ..." so once capa's observation
-    # was compacted no "name [ID]" line was left to quote, and 82% of training reports listed no technique.
     capa = t.capa_from_json(load("capa_sample.json"), "{}")
     assert "inject thread [T1055]" in capa.summary and "persist via Run registry key [T1547.001]" in capa.summary
-    corpus = d.build_corpus([capa.raw, capa.text])
-    report = d.ModelReport(verdict="MALICIOUS", confidence=0.9, summary="x", techniques=[
-        d.Claim(value="T1055", type="technique", evidence_quote="inject thread [T1055]", source_tool="capa")])
-    assert d.ground_report(report, corpus, capa.data["attack_ids"]).report.techniques == report.techniques
+    report = {
+        "verdict": "malicious",
+        "category": "injector",
+        "iocs": {"urls": [], "files": [], "apis": []},
+        "behaviors": ["inject thread"],
+        "attack_mapping": ["T1055"],
+        "ai_evasion": {"detected": False},
+    }
+    grounded, dropped, _stats = sc.ground_report_dict(report, capa.text + "\n" + capa.raw, capa_attack_ids=capa.data["attack_ids"])
+    assert grounded["attack_mapping"] == ["T1055"] and not dropped
 
 
 def test_capa_summary_keeps_whole_items_within_cap():
@@ -352,8 +355,6 @@ def test_feature_only_output_all_tools():
         t.floss_from_json(floss_doc, ""),
         t.capa_from_json(load("capa_sample.json"), ""),
         t.die_from_json(load("die_upx.json"), ""),
-        t.procmon_from_parsed(t.parse_procmon_csv(FIX / "procmon_sample.csv", "sample.exe"), ""),
-        t.inetsim_from_parsed(t.parse_inetsim((FIX / "inetsim_service.log").read_text().splitlines()), ""),
         t.ghidra_from_json([{"name": "f", "address": "1", "code": "int f(void){return 0;}"}]),
     ]
     if sys.platform.startswith("win"):
