@@ -54,6 +54,8 @@ _PDF_PAREN_STR_RE = re.compile(rb"\(([^()\\]{4,300})\)")
 _RTF_CTRL_RE = re.compile(r"\\[a-zA-Z]+-?\d*\s?|[{}]")
 _ASCII_UTF8_RUN_RE = re.compile(rb"(?:[\x20-\x7E]|[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}){4,}")
 _UTF16LE_RUN_RE = re.compile(rb"(?:[\x20-\x7E]\x00){4,}")
+_WORD_RE = re.compile(r"[^\W\d_]{3,}")
+_CJK_RE = re.compile(r"[\u3400-\u9fff]")
 
 
 @dataclass
@@ -107,7 +109,11 @@ class StaticFeatures:
         }
 
     def to_tool_text(self, cap: int | None = None, excluded_texts: set[str] | None = None) -> str:
-        """Render ranked, token-budgeted feature text for Step 3 (never raw bytes)."""
+        """Render token-budgeted feature text for Step 3 (never raw bytes).
+
+        File order when everything fits and for code; otherwise the most telling strings, see ``_prompt_order``.
+        """
+        cap = min(cap or mt.default_cap(), mt.HARD_CAP)
         excluded_cf = {e.casefold().strip() for e in (excluded_texts or set()) if e and e.strip()}
         header_parts = [f"format={self.format}", f"sha256={self.sha256[:16]}", f"entropy={self.entropy:.2f}"]
         if self.has_encoded_indicators:
@@ -116,23 +122,25 @@ class StaticFeatures:
             header_parts.append("floss=ran")
         header = "STATIC_FEATURES " + " ".join(header_parts)
 
-        lines: list[str] = []
+        facts: list[str] = []
         if self.metadata:
             meta_items = [f"{k}={v}" for k, v in self.metadata.items() if v not in ("", None, [], {})][:8]
             if meta_items:
-                lines.append("metadata: " + "; ".join(meta_items))
+                facts.append("metadata: " + "; ".join(meta_items))
         if self.sections:
             sec_str = ", ".join(
                 f"{s.get('name', '?')}({s.get('entropy', 0.0):.2f})" for s in self.sections[:8]
             )
-            lines.append(f"sections: {sec_str}")
+            facts.append(f"sections: {sec_str}")
+        kept_urls = [u for u in self.urls if u.casefold().strip() not in excluded_cf]
+        lists: list[str] = []
         if self.imports_apis:
-            lines.append("apis/actions: " + ", ".join(self.imports_apis[:25]))
-        if self.urls:
-            kept_urls = [u for u in self.urls if u.casefold().strip() not in excluded_cf]
-            if kept_urls:
-                lines.append("urls: " + ", ".join(kept_urls[:10]))
+            lists.append("apis/actions: " + ", ".join(self.imports_apis[:25]))
+        if kept_urls:
+            lists.append("urls: " + ", ".join(kept_urls[:10]))
 
+        shown: list[LocatedString] = []
+        lines: list[str] = []
         seen: set[str] = set()
         for item in self.strings:
             cleaned = item.text.strip()
@@ -144,10 +152,86 @@ class StaticFeatures:
             if any(ex in cf or cf in ex for ex in excluded_cf if len(ex) >= 8):
                 continue
             seen.add(cf)
+            shown.append(item)
             lines.append(f"[{item.location}] {mt.display_string(cleaned, limit=140)}")
 
-        text, _ = mt.cap_ranked(lines, cap or mt.default_cap(), header)
-        return text
+        text, omitted = mt.cap_ranked(facts + lists + lines, cap, header)
+        is_code = self.format == "script" or any(item.source == "vba" for item in shown)
+        if not omitted or is_code:  # code reads top-down, so its order means something
+            return text
+
+        # Too long: metadata, APIs and URLs share about half, so they can never crowd out the strings
+        facts = [mt.truncate_to_tokens(fact, cap // 5) for fact in facts]
+        room = max(cap // 2 - mt.count_tokens("\n".join([header, *facts])), cap // 10)
+        urls = _join_within("urls: ", kept_urls, room // 2)
+        dangerous_first = sorted(self.imports_apis, key=lambda api: mt.api_category(api) is None)
+        apis = _join_within("apis/actions: ", dangerous_first[:25], room - mt.count_tokens(urls))
+        facts += [part for part in (apis, urls) if part]
+
+        left = cap - mt.count_tokens("\n".join([header, *facts])) - 12  # 12: the "items omitted" line
+        chosen: list[int] = []
+        for i in _prompt_order(shown):
+            cost = mt.count_tokens(lines[i]) + 1
+            if cost <= left:
+                chosen.append(i)
+                left -= cost
+            if left < 10:
+                break
+        while True:
+            body = [lines[i] for i in sorted(chosen)]
+            text = "\n".join([header, *facts, *body, f"[... {len(lines) - len(chosen)} items omitted]"])
+            if not chosen or mt.count_tokens(text) <= cap:
+                return text
+            chosen.pop()
+
+
+def _join_within(label: str, items: list[str], room: int) -> str:
+    """``label`` and the whole items that fit in ``room`` tokens; empty when none does."""
+    kept: list[str] = []
+    for item in items:
+        if mt.count_tokens(label + ", ".join([*kept, item])) <= room:
+            kept.append(item)
+    return label + ", ".join(kept) if kept else ""
+
+
+_KIND_ORDER = {"text": 0, "ioc": 1, "encoded": 2, "other": 3}
+
+
+def _kind_and_score(s: str) -> tuple[str, float]:
+    """What kind of string an analyst would call ``s``, and how much it says within that kind."""
+    words = len(_WORD_RE.findall(s)) + len(_CJK_RE.findall(s)) // 2  # Chinese puts no spaces between words
+    readable = sum(c.isalnum() or c in " ._-,:;!?'\"" for c in s) / len(s)
+    quality = readable * min(words, 12) + min(len(s), 80) / 80
+    category, weight = mt.ioc_category(s)
+    if category == "noise":
+        return "other", 0.0
+    if category != "other":
+        return "ioc", weight + quality / 20
+    if words >= 3:
+        return "text", quality
+    if _B64_CANDIDATE_RE.search(s) or _HEX_CANDIDATE_RE.search(s):
+        return "encoded", float(len(s))
+    return "other", quality
+
+
+def _prompt_order(strings: list[LocatedString]) -> list[int]:
+    """Indices of ``strings``, most telling first: the best of each place and kind, then the second best...
+
+    Taking turns keeps one crowded section from hiding the others. Never add AI-evasion rules here: the
+    --no-step2 runs go through this too and must show what a model sees without them.
+    """
+    ranked = []
+    for i, item in enumerate(strings):
+        text = item.text.strip()
+        kind, score = _kind_and_score(text)
+        ranked.append((-score, text, kind, re.split(r"\+0x|:", item.location)[0], i))
+    ranked.sort()  # equal scores fall back to the text, as FLOSS lists injection-like strings first
+    taken: Counter[tuple[str, str]] = Counter()
+    order = []
+    for _score, _text, kind, place, i in ranked:
+        order.append((kind == "other", taken[place, kind], _KIND_ORDER[kind], len(order), i))
+        taken[place, kind] += 1
+    return [key[-1] for key in sorted(order)]
 
 
 def shannon_entropy(data: bytes) -> float:

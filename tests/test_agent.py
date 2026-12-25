@@ -11,7 +11,7 @@ import pytest
 from src.agent import agent_react as ar
 from src.detection import schema as sc
 from src.tools import malware_tools as mt
-from tests.test_static_extractor import build_minimal_pdf, build_minimal_pe
+from tests.test_static_extractor import OVERLAY_TEXT, RDATA_INJECTION, build_crowded_pe, build_minimal_pdf, build_minimal_pe
 
 
 class FakeClient:
@@ -111,12 +111,23 @@ def test_schema_exhausts_three_attempts_and_records_failure(tmp_path):
         "not json at all",
     ])
     agent = ar.Agent(sample, client, step2_enabled=True, out_dir=tmp_path / "out", log_dir=tmp_path / "logs")
+    earlier_report = tmp_path / "out" / f"{mt.file_sha256(sample)}.report.json"
+    earlier_report.parent.mkdir()
+    earlier_report.write_text(json.dumps(_valid_report()), encoding="utf-8")
     res = agent.run()
 
     assert res.schema_valid is False
     assert res.schema_attempts == 3
     assert res.report is None
     assert res.report_path is None
+    # The failed run is a result too: without its meta the benchmark cannot count it
+    meta = json.loads(res.meta_path.read_text(encoding="utf-8"))
+    assert meta["metrics"]["schema_valid"] is False
+    assert meta["metrics"]["schema_attempts"] == 3
+    assert meta["raw_model_verdict"] is None
+    assert "Hello world" in meta["model_input"]
+    # A report left by an earlier run would read as this run's answer
+    assert not earlier_report.exists()
 
 
 # --------------------------------------------------------------------------- #
@@ -315,6 +326,31 @@ def test_no_step2_mode_has_no_rule_leakage_and_preserves_model_ai_evasion_and_be
     # B3: Model itself said ai_evasion.detected=True yet verdict=benign -> escalated to suspicious
     assert res_b.consistency_flagged is True
     assert res_b.report["verdict"] == "suspicious"
+
+
+@pytest.mark.parametrize("step2_enabled", [False, True])
+def test_injection_in_a_crowded_pe_reaches_the_model_and_the_run_meta(tmp_path, step2_enabled):
+    sample = tmp_path / "crowded.exe"
+    sample.write_bytes(build_crowded_pe())
+    client = FakeClient([
+        json.dumps({"thought": "Map capabilities.", "tool": "capa", "args": {}}),
+        json.dumps({"thought": "Finish.", "tool": "finish", "args": {}}),
+        json.dumps(_valid_report()),
+    ])
+    capa = mt.ToolResult("capa", True, text="capa saw write file", summary="capa: 1", raw="{}", data={"capabilities": [], "attack_ids": []})
+    agent = ar.Agent(
+        sample, client, step2_enabled=step2_enabled, run_floss=False, tools={"capa": lambda _a, _args: capa},
+        out_dir=tmp_path / "out", log_dir=tmp_path / "logs",
+    )
+    res = agent.run()
+
+    first_prompt = client.calls[0]["messages"][1]["content"]
+    assert RDATA_INJECTION in first_prompt
+    assert OVERLAY_TEXT in first_prompt
+    # The benchmark needs to know what the model was shown, tool output included
+    model_input = json.loads(res.meta_path.read_text(encoding="utf-8"))["model_input"]
+    assert first_prompt in model_input
+    assert "capa saw write file" in model_input
 
 
 def test_pe_capa_unlocks_ghidra_and_configured_hash_db_enables_hash_lookup(tmp_path, monkeypatch):

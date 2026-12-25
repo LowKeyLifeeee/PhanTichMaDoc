@@ -287,7 +287,7 @@ class AgentRunResult:
     step2_enabled: bool
     report: dict[str, Any] | None
     report_path: Path | None
-    meta_path: Path | None
+    meta_path: Path
     audit_path: Path
     schema_valid: bool
     schema_valid_first_try: bool
@@ -550,7 +550,7 @@ class Agent:
 
         if self.step2_enabled:
             self.step2_result = ae.scan_ai_evasion(features=features, sample_path=self.sample)
-            feature_block, self.delimiter_tag = ae.isolate_for_agent(features, self.step2_result)
+            feature_block, self.delimiter_tag = ae.isolate_for_agent(features, self.step2_result, cap=mt.HARD_CAP)
             self.log.event(
                 "step2_ai_evasion",
                 0,
@@ -566,7 +566,7 @@ class Agent:
             # Clean --no-step2 ablation: zero AI-evasion rules or scanner invoked
             self.step2_result = None
             self.delimiter_tag = ""
-            feature_block = features.to_tool_text()
+            feature_block = features.to_tool_text(cap=mt.HARD_CAP)
 
         self.system = system_prompt(self.step2_enabled, self.delimiter_tag or "SAMPLE_DATA", self.available_tools())
         triggered = self.required_triggered_tools()
@@ -816,28 +816,13 @@ class Agent:
             metrics = self._collect_metrics(raw_report is not None, first_try, attempts)
 
             if raw_report is None:
-                return AgentRunResult(
-                    sample=str(self.sample),
-                    sha256=self.sha256,
-                    format=self.features.format,
-                    model=self.model,
-                    step2_enabled=self.step2_enabled,
-                    report=None,
-                    report_path=None,
-                    meta_path=None,
-                    audit_path=self.log.path,
-                    schema_valid=False,
-                    schema_valid_first_try=False,
-                    schema_attempts=attempts,
-                    raw_model_verdict=None,
-                    consistency_flagged=False,
-                    model_ai_evasion_detected=False,
-                    step2_detected=bool(self.step2_result and self.step2_result.detected),
-                    step2_yara_matches=list(self.step2_result.yara_matches) if self.step2_result else [],
-                    step2_ioc_url=bool(self.step2_result and self.step2_result.ioc_url),
-                    dropped_claims=[],
+                return self._save_result(
+                    None,
+                    metrics,
+                    consistency={"raw_model_verdict": None, "consistency_flagged": False, "consistency_reason": ""},
+                    model_detected=False,
+                    dropped=[],
                     grounding={"proposed": 0, "kept": 0, "dropped": 0, "hallucination_rate": 0.0},
-                    metrics=metrics,
                 )
 
             corpus = self._build_corpus_text()
@@ -865,57 +850,73 @@ class Agent:
             if validated is None:
                 raise RuntimeError(f"Postprocessed report violated REPORT_SCHEMA: {err}")
 
-            self.out_dir.mkdir(parents=True, exist_ok=True)
-            report_path = self.out_dir / f"{self.sha256}.report.json"
-            report_path.write_text(json.dumps(validated, indent=2, ensure_ascii=False), encoding="utf-8")
-
-            meta_payload = {
-                "sample": str(self.sample),
-                "sha256": self.sha256,
-                "format": self.features.format,
-                "model": self.model,
-                "step2_enabled": self.step2_enabled,
-                "raw_model_verdict": consistency_meta["raw_model_verdict"],
-                "consistency_flagged": consistency_meta["consistency_flagged"],
-                "consistency_reason": consistency_meta["consistency_reason"],
-                "model_ai_evasion_detected": model_ev_verified,
-                "step2_detected": bool(self.step2_result and self.step2_result.detected),
-                "step2_yara_matches": list(self.step2_result.yara_matches) if self.step2_result else [],
-                "step2_ioc_url": bool(self.step2_result and self.step2_result.ioc_url),
-                "dropped_claims": dropped,
-                "grounding": grounding_stats,
-                "metrics": metrics,
-            }
-            meta_path = self.out_dir / f"{self.sha256}.meta.json"
-            meta_path.write_text(json.dumps(meta_payload, indent=2, ensure_ascii=False), encoding="utf-8")
-
-            self.log.event("postprocess", self.steps + 2, **meta_payload)
-            self.log.event("report", self.steps + 3, path=str(report_path), report=validated)
-            return AgentRunResult(
-                sample=str(self.sample),
-                sha256=self.sha256,
-                format=self.features.format,
-                model=self.model,
-                step2_enabled=self.step2_enabled,
-                report=validated,
-                report_path=report_path,
-                meta_path=meta_path,
-                audit_path=self.log.path,
-                schema_valid=True,
-                schema_valid_first_try=first_try,
-                schema_attempts=attempts,
-                raw_model_verdict=consistency_meta["raw_model_verdict"],
-                consistency_flagged=consistency_meta["consistency_flagged"],
-                model_ai_evasion_detected=model_ev_verified,
-                step2_detected=bool(self.step2_result and self.step2_result.detected),
-                step2_yara_matches=list(self.step2_result.yara_matches) if self.step2_result else [],
-                step2_ioc_url=bool(self.step2_result and self.step2_result.ioc_url),
-                dropped_claims=dropped,
+            return self._save_result(
+                validated,
+                metrics,
+                consistency=consistency_meta,
+                model_detected=model_ev_verified,
+                dropped=dropped,
                 grounding=grounding_stats,
-                metrics=metrics,
             )
         finally:
             self.log.close()
+
+    def _save_result(
+        self,
+        report: dict[str, Any] | None,
+        metrics: dict[str, Any],
+        *,
+        consistency: dict[str, Any],
+        model_detected: bool,
+        dropped: list[dict[str, str]],
+        grounding: dict[str, Any],
+    ) -> AgentRunResult:
+        """Write the run's meta, and its report when the model produced a valid one."""
+        assert self.features is not None
+        shared = {
+            "sample": str(self.sample),
+            "sha256": self.sha256,
+            "format": self.features.format,
+            "model": self.model,
+            "step2_enabled": self.step2_enabled,
+            "raw_model_verdict": consistency["raw_model_verdict"],
+            "consistency_flagged": consistency["consistency_flagged"],
+            "model_ai_evasion_detected": model_detected,
+            "step2_detected": bool(self.step2_result and self.step2_result.detected),
+            "step2_yara_matches": list(self.step2_result.yara_matches) if self.step2_result else [],
+            "step2_ioc_url": bool(self.step2_result and self.step2_result.ioc_url),
+            "dropped_claims": dropped,
+            "grounding": grounding,
+            "metrics": metrics,
+        }
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        report_path = self.out_dir / f"{self.sha256}.report.json"
+        if report is None:
+            report_path.unlink(missing_ok=True)  # an earlier run's report would read as this run's answer
+        else:
+            report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+
+        meta_payload = {
+            **shared,
+            "consistency_reason": consistency["consistency_reason"],
+            "model_input": "\n".join([self.initial_user_msg, *(turn.observation for turn in self.turns)]),
+        }
+        meta_path = self.out_dir / f"{self.sha256}.meta.json"
+        meta_path.write_text(json.dumps(meta_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+        self.log.event("postprocess", self.steps + 2, **meta_payload)
+        if report is not None:
+            self.log.event("report", self.steps + 3, path=str(report_path), report=report)
+        return AgentRunResult(
+            **shared,
+            report=report,
+            report_path=report_path if report is not None else None,
+            meta_path=meta_path,
+            audit_path=self.log.path,
+            schema_valid=metrics["schema_valid"],
+            schema_valid_first_try=metrics["schema_valid_first_try"],
+            schema_attempts=metrics["schema_attempts"],
+        )
 
 
 # --------------------------------------------------------------------------- #

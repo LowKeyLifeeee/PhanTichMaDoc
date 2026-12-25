@@ -54,7 +54,7 @@ Copy tệp tokenizer Qwen vào `models/tokenizer/tokenizer.json` (tải từ `Qw
 | Ollama endpoint | `OLLAMA_HOST` | `http://127.0.0.1:11434` hoặc IP Host-Only `http://192.168.56.1:11434` |
 | Offline hash DB | `HASH_DB_PATH` | *(trống = ẩn tool `hash_lookup`)*; đường dẫn file JSON `{sha256: {...}}` offline |
 | File sạch kiểm FPR | `CLEAN_DIR` | `data/clean_files/` |
-| Tokenizer & ngân sách | `TOKENIZER_PATH`, `TOOL_TOKEN_CAP` | `models/tokenizer/tokenizer.json`, cap `450` token/tool (tối đa `600`) |
+| Tokenizer & ngân sách | `TOKENIZER_PATH`, `TOOL_TOKEN_CAP` | `models/tokenizer/tokenizer.json`, cap `450` token/tool (tối đa `600`); khối đặc trưng Bước 1 luôn dùng `600` |
 
 ## 4. Cấu trúc dữ liệu cục bộ (không commit)
 
