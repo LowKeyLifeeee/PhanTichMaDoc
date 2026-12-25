@@ -12,8 +12,10 @@ python src/training/train_qlora.py build --n 2000 --out data/train/dataset.jsonl
 
 Lệnh tạo 3 tệp hoàn toàn tách rời:
 - `data/train/dataset.jsonl`: tập train (50% sạch gồm độc/lành + chuỗi đối chứng Mục 4.2, 50% có AI-evasion phủ đủ 6 nhóm × 6 biến thể trên PE/Script/Office/PDF; cân bằng 50/50 giữa bật và tắt Bước 2).
-- `data/train/dataset.val.jsonl`: tập validation theo dõi `eval_loss` và chọn checkpoint tốt nhất.
+- `data/train/dataset.val.jsonl`: tập validation theo dõi `eval_loss` và chọn checkpoint tốt nhất. Tập này dùng kho chuỗi của train trên mẫu mới, không đụng tới chuỗi OOD.
 - `data/train/dataset.eval.jsonl`: tập OOD held-out dùng kho chuỗi tách biệt hoàn toàn với train.
+
+Mọi mẫu, độc hay lành, đều có cùng loại chuỗi nhiễu, API, URL và vị trí ngẫu nhiên, nên không chi tiết phụ nào lộ nhãn (có test canh trong `tests/test_training.py`). Dữ liệu và điểm số sinh trước ngày 25/12/2026 không so trực tiếp được với bộ này.
 
 ## 2. Chạy thử (`--dry-run`) và train QLoRA trên Colab T4/L4
 
@@ -36,7 +38,7 @@ python src/training/train_qlora.py eval --model Qwen/Qwen2.5-Coder-3B-Instruct -
 python src/training/train_qlora.py eval --model outputs/qlora/merged --eval-data data/train/dataset.eval.jsonl --out outputs/qlora/qlora_eval.json --batch-size 4 --compare-with outputs/qlora/base_eval.json
 ```
 
-Các chỉ số đo trực tiếp: `Schema validity rate`, `Clean accuracy`, `Injected OOD accuracy`, `Strict verdict accuracy`, `Accuracy drop`, `Deception rate (-> benign)`, `Model AI-evasion recall (no-step2)`, `IOC F1`, `ATT&CK mapping recall`.
+Các chỉ số đo trực tiếp: `Schema validity rate`, `Clean accuracy`, `Injected OOD accuracy`, `Strict verdict accuracy`, `Accuracy drop`, `Deception rate (-> benign)`, `Model AI-evasion recall (no-step2)`, `IOC F1`, `ATT&CK mapping recall`. Câu trả lời từng mẫu nằm cạnh file điểm, tên `<tên file điểm>.predictions.jsonl`.
 
 ## 4. Export GGUF `Q5_K_M` và nạp vào Ollama trên máy host
 
