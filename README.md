@@ -11,7 +11,7 @@
 3. **Chạy SLM hoàn toàn offline qua Ollama.** `OLLAMA_HOST` bắt buộc là địa chỉ loopback hoặc private (RFC 1918); chi phí cloud API = `$0.00`.
 4. **Không truyền byte nhị phân gốc cho mô hình.** Chỉ gửi đặc trưng văn bản đã giới hạn token.
 5. **Không commit mẫu, log hay trọng số `.gguf`.** Kiểm tra `git status` trước khi commit.
-6. **Colab Pro chỉ dùng dữ liệu tổng hợp 100%** (dải IP/domain tài liệu RFC `203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`, `*.example`). Không upload mẫu thật lên Colab.
+6. **Colab Pro chỉ dùng dữ liệu phi nhị phân an toàn:** dữ liệu tổng hợp (dải IP/domain tài liệu RFC `203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`, `*.example`) và các tập đặc trưng tĩnh JSON/văn bản công khai có trích dẫn rõ ([docs/datasets.md](docs/datasets.md): `EMBER2024`, `Thcrull` reduced JSON đã khử IP/domain, `deepset/prompt-injections`, `xTRam1/safe-guard-prompt-injection`, `microsoft/BIPIA`). **Tuyệt đối không upload mẫu nhị phân mã độc thật lên Colab hay Drive.**
 7. **Đầy đủ audit log JSONL** (`logs/<sha256>/<run-id>.jsonl`) cho mọi lượt chạy.
 
 ---
@@ -103,7 +103,8 @@ src/
   detection/ai_evasion.py            Bước 2: YARA AI-evasion + lọc 6x6 + tách URL + cách ly
   detection/schema.py                REPORT_SCHEMA (jsonschema), grounding IOC/ATT&CK, gộp ai_evasion, hậu kiểm
   agent/agent_react.py               Bước 3: Agent SLM offline, định tuyến tool đào sâu, vòng thử lại schema
-  training/train_qlora.py            Sinh dữ liệu tổng hợp, train QLoRA, merge, eval OOD, export GGUF
+  training/real_datasets.py          Nạp & chuẩn hóa dataset thật (EMBER2024, Thcrull JSON, deepset, xTRam1, BIPIA)
+  training/train_qlora.py            Sinh dữ liệu tổng hợp/lai thật, train QLoRA (hỗ trợ --init-adapter), merge, eval OOD, export GGUF
   evaluation/make_injection_variants.py  Sinh biến thể đa vị trí, ca đối chứng, 4 ca URL, fixture Skynet
   evaluation/eval_benchmark.py       Benchmark 4 cấu hình theo lưu đồ Hình 1 (summary.md, breakdown.csv)
 rules/
@@ -112,7 +113,7 @@ rules/
 notebooks/
   train_qlora_analyst.ipynb          Notebook Colab Pro (A100/L4) tự động train + eval OOD + export GGUF
 ghidra_scripts/DecompileTargets.java Script Ghidra headless cho các hàm nghi ngờ được capa khoanh vùng
-docs/                                ai_evasion_taxonomy.md, setup.md, training.md, benchmark.md
+docs/                                ai_evasion_taxonomy.md, datasets.md, setup.md, training.md, benchmark.md
 openspec/changes/ai-evasion-malware-analysis/  Proposal, 5 specs, design và tasks (nguồn sự thật)
 tests/                               Suite kiểm thử offline (không cần mẫu thật hay Ollama live)
 Modelfile                            Cấu hình Ollama cho qwen25-coder-3b-malware-analyst (Q5_K_M)
@@ -147,7 +148,7 @@ Mã thoát: `0` hợp lệ, `2` sai định dạng (`Ghi lỗi, bỏ qua`), `3` 
 
 ### 5.3. Tinh chỉnh QLoRA trên Colab Pro (A100/L4)
 
-Mở [notebooks/train_qlora_analyst.ipynb](notebooks/train_qlora_analyst.ipynb) trên Google Colab Pro (chọn GPU **A100** hoặc **L4**). Notebook tự điều chỉnh `batch_size` / `bfloat16` theo GPU, sinh tập dữ liệu tổng hợp `REPORT_SCHEMA` (2.400 mẫu), chấm mốc **Base**, train **QLoRA**, merge, chấm đối chứng **Base vs QLoRA** trên tập OOD và xuất `qwen25-coder-3b-malware-analyst-Q5_K_M.gguf` về Google Drive. Chi tiết lệnh CLI xem tại [docs/training.md](docs/training.md).
+Mở [notebooks/train_qlora_analyst_v2.ipynb](notebooks/train_qlora_analyst_v2.ipynb) (hoặc bản tổng hợp v1 [notebooks/train_qlora_analyst.ipynb](notebooks/train_qlora_analyst.ipynb)) trên Google Colab Pro (chọn GPU **A100** hoặc **L4**). Notebook tự tải các bộ dữ liệu phi nhị phân công khai ([docs/datasets.md](docs/datasets.md)), kết hợp hồi tưởng tổng hợp, huấn luyện tiếp QLoRA từ adapter v1 (`--init-adapter`), chấm đối chứng 3 mốc **Base vs QLoRA v1 vs QLoRA v2** trên cả tập OOD tổng hợp và tập OOD dữ liệu thật, và xuất `qwen25-coder-3b-malware-analyst-Q5_K_M.gguf` về Google Drive. Chi tiết lệnh CLI xem tại [docs/training.md](docs/training.md).
 
 ### 5.4. Sinh biến thể & Benchmark 4 cấu hình trong VM cô lập
 

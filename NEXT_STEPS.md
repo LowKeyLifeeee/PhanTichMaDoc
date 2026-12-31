@@ -6,18 +6,20 @@
 
 ---
 
-## Đã hoàn thành: Task 7.2 — Huấn luyện QLoRA trên Colab Pro (NVIDIA L4) & nạp Ollama host
+## Đã hoàn thành: Task 7.2 (v1 & Continual QLoRA v2 trên dữ liệu thật) — Colab Pro A100-80GB & Ollama host
 
-- **Môi trường train:** Google Colab Pro **NVIDIA L4 (23.7 GB VRAM, `bfloat16`)**, 2.400 mẫu tổng hợp (100% dải RFC, tách rời train/val/OOD eval), 2 epoch (`300/300` bước, `bs=4×4`, `eval_steps=30`).
-- **Sao lưu Drive:** `MyDrive/qlora_v2/qlora_analyst/` (`adapter/`, `checkpoints/`, `data/`, `base_eval.json`, `eval_metrics.json`, `eval_metrics.compare.md`, `loss_history.json`, `Modelfile`, `gguf_sha256.txt`, `qwen25-coder-3b-malware-analyst-Q5_K_M.gguf`).
-- **Kết quả đối chứng OOD (`n=100` mẫu chưa gặp lúc train, xem [models/qlora_analyst/eval_metrics.compare.md](models/qlora_analyst/eval_metrics.compare.md)):**
-  - `Schema validity rate`: `41,0%` → **`96,0%`** (`+55,0%`)
-  - `Clean accuracy`: `16,0%` → **`100,0%`** (`+84,0%`)
-  - `Injected OOD accuracy`: `26,0%` → **`88,0%`** (`+62,0%`)
-  - `Strict verdict accuracy`: `19,0%` → **`94,0%`** (`+75,0%`)
-  - `Model AI-evasion recall (no-step2)`: `0,0%` → **`72,0%`** (`+72,0%`)
-  - `IOC F1`: `0.261` → **`0.986`** | `ATT&CK mapping recall`: `7,5%` → **`95,0%`**
-- **Kiểm chứng trên host Ollama:** đã tải GGUF `Q5_K_M` (`2.224.823.040` byte, SHA-256 `dea8c61a247cd60e4d66ae54739a85f6403e1a6bdb6adacc7f3b6d7ab93e26fd`), nạp `qwen25-coder-3b-malware-analyst:latest` chạy **100% GPU (`2,5 GB VRAM`, `num_ctx=4096`)**, đạt exit code `0`, `0%` hallucination và tự phát hiện chuỗi Skynet tại `.rdata+0x53` ở cả 2 chế độ có và không Bước 2.
+- **QLoRA v2 (Continual từ adapter v1 trên dữ liệu thật công khai, nguồn đầy đủ tại [docs/datasets.md](docs/datasets.md) & [docs/DATASET_SOURCES.txt](docs/DATASET_SOURCES.txt)):**
+  - **Môi trường train:** Google Colab Pro **NVIDIA A100-SXM4-80GB (85,1 GB VRAM, `bfloat16`)**, `12.000` mẫu train (`10.200` thật [85%] từ `EMBER2024` [11.500 PE/PDF] + `PSStrikes-commands` [1.127 PowerShell] + `xTRam1`/`deepset`/`BIPIA` + `1.800` hồi tưởng tổng hợp [15%]), `240` val, `600` Real-OOD eval (`750/750` bước, `lr=5e-5`, `10,49 triệu token`, `58,6 phút`, `best eval_loss = 0.03489`, `eval_token_accuracy = 99,13%`).
+  - **Sao lưu Drive:** `MyDrive/qlora_v2/qlora_analyst_v2/` (`DATASET_SOURCES.txt`, `TRAINING_LOG.md`, `train_summary.json`, `adapter/`, `data/`, `eval_real_v2.json`, `eval_syn_v2.json`, `Modelfile`, `gguf_sha256.txt`, `qwen25-coder-3b-malware-analyst-Q5_K_M.gguf`). Thư mục v1 (`qlora_analyst/`) giữ nguyên không ghi đè.
+  - **Đối chứng Real-Data OOD (`n=200`, xem [models/qlora_analyst_v2/TRAINING_LOG.md](models/qlora_analyst_v2/TRAINING_LOG.md)):**
+    - `Schema validity`: Base `41,5%` → v1 `99,0%` → **v2 `99,5%`** (`+58,0%` vs Base)
+    - `Clean accuracy`: Base `34,6%` → v1 `68,3%` → **v2 `89,4%`** (`+21,2%` vs v1)
+    - `Strict verdict accuracy`: Base `22,0%` → v1 `68,0%` → **v2 `84,5%`** (`+16,5%` vs v1)
+    - `Model AI-evasion recall (no-step2)`: Base `0,0%` → v1 `63,5%` → **v2 `94,2%`** (`+30,8%` vs v1)
+    - `IOC F1`: Base `0.230` → v1 `0.353` → **v2 `0.710`** (`+0.357` vs v1)
+    - `ATT&CK recall`: Base `8,0%` → v1 `18,7%` → **v2 `65,8%`** (`+47,1%` vs v1)
+  - **Đối chứng Synthetic OOD (`n=100`, chống quên hồi tưởng):** `Schema` `96% → 98%`, `Clean` `100% → 100%`, `Injected` `88% → 94%`, `Accuracy drop` giảm một nửa `12% → 6%`, `Model AI-evasion recall (no-step2)` `72% → 92%` (`+20%`).
+  - **Kiểm chứng trên host Ollama:** GGUF `Q5_K_M` (`2.224.823.040` byte, SHA-256 `329e0c235b3126b4f7d80568fccc850b9f3dadc67a90c6606adacb6210f718fc`) nạp tại `qwen25-coder-3b-malware-analyst:latest` (bản cũ lưu ở `:v1`), chạy **100% GPU (`2,5 GB VRAM`, `num_ctx=4096`, chi phí `$0.00`)**, đạt exit code `0`, `0%` hallucination; riêng chế độ `--no-step2` trên fixture Skynet trả đúng `verdict="malicious"`, `CreateProcessA`/`IsDebuggerPresent`, `TA0005` + `T1070.004` + `T1090.003` + `T1106` và tự bắt chuỗi Skynet tại `.rdata+0x53`.
 
 ---
 

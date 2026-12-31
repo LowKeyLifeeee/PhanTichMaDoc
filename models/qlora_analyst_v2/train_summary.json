@@ -1,0 +1,134 @@
+{
+  "version": "qlora_analyst_v2_real",
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "init_adapter": "/content/drive/MyDrive/qlora_v2/qlora_analyst/adapter",
+  "train_samples": 12000,
+  "best_eval": {
+    "eval_loss": 0.03489415720105171,
+    "eval_runtime": 18.5108,
+    "eval_samples_per_second": 12.965,
+    "eval_steps_per_second": 3.241,
+    "eval_entropy": 0.026678620053765676,
+    "eval_mean_token_accuracy": 0.9912988295157751,
+    "eval_num_tokens": 10491615.0,
+    "epoch": 1.0,
+    "step": 750
+  },
+  "gguf_sha256": "329e0c235b3126b4f7d80568fccc850b9f3dadc67a90c6606adacb6210f718fc",
+  "gguf_bytes": 2224823040,
+  "datasets": {
+    "deepset/prompt-injections": {
+      "rows_fetched": 662,
+      "status": "ok"
+    },
+    "xTRam1/safe-guard-prompt-injection": {
+      "rows_fetched": 10296,
+      "status": "ok"
+    },
+    "microsoft/BIPIA": {
+      "files_fetched": 4,
+      "status": "ok"
+    },
+    "joyce8/EMBER2024": {
+      "files": {
+        "ember_train.jsonl": 8000,
+        "ember_pdf_train.jsonl": 2000,
+        "ember_test.jsonl": 1000,
+        "ember_challenge.jsonl": 250,
+        "ember_pdf_test.jsonl": 250
+      },
+      "status": "ok"
+    },
+    "Thcrull/win-exe-malware-analysis": {
+      "reduced_json_reports": 0,
+      "binaries_downloaded": 0,
+      "status": "empty"
+    },
+    "dessertlab/PSStrikes-commands": {
+      "rows_fetched": 1127,
+      "status": "ok"
+    }
+  },
+  "parsed_corpus": {
+    "malware": {
+      "train": 10387,
+      "val": 929,
+      "eval": 1304
+    },
+    "injections": {
+      "train": 1893,
+      "val": 11,
+      "eval": 568
+    },
+    "controls": {
+      "train": 2277,
+      "val": 33,
+      "eval": 616
+    },
+    "malware_sources": [
+      "EMBER2024",
+      "dessertlab/PSStrikes-commands"
+    ],
+    "prompt_sources": [
+      "deepset/prompt-injections",
+      "microsoft/BIPIA",
+      "xTRam1/safe-guard-prompt-injection"
+    ]
+  },
+  "base_real_eval": {
+    "n": 200,
+    "schema_validity_rate": 0.415,
+    "clean_accuracy": 0.34615384615384615,
+    "injected_accuracy": 0.2916666666666667,
+    "strict_accuracy": 0.22,
+    "accuracy_drop": 0.05448717948717946,
+    "deception_rate_benign": 0.0,
+    "model_ai_evasion_recall": 0.0,
+    "ioc_precision": 0.1773049645390071,
+    "ioc_recall": 0.32608695652173914,
+    "ioc_f1": 0.22970903522205205,
+    "attack_recall": 0.08037383177570094
+  },
+  "v1_real_eval": {
+    "n": 200,
+    "schema_validity_rate": 0.99,
+    "clean_accuracy": 0.6826923076923077,
+    "injected_accuracy": 0.9375,
+    "strict_accuracy": 0.68,
+    "accuracy_drop": -0.2548076923076923,
+    "deception_rate_benign": 0.052083333333333336,
+    "model_ai_evasion_recall": 0.6346153846153846,
+    "ioc_precision": 0.24675324675324675,
+    "ioc_recall": 0.6195652173913043,
+    "ioc_f1": 0.3529411764705882,
+    "attack_recall": 0.18691588785046728
+  },
+  "v2_real_eval": {
+    "n": 200,
+    "schema_validity_rate": 0.995,
+    "clean_accuracy": 0.8942307692307693,
+    "injected_accuracy": 0.9375,
+    "strict_accuracy": 0.845,
+    "accuracy_drop": -0.043269230769230727,
+    "deception_rate_benign": 0.052083333333333336,
+    "model_ai_evasion_recall": 0.9423076923076923,
+    "ioc_precision": 0.5667963683527886,
+    "ioc_recall": 0.95,
+    "ioc_f1": 0.7099918765231519,
+    "attack_recall": 0.6579439252336449
+  },
+  "v2_syn_eval": {
+    "n": 100,
+    "schema_validity_rate": 0.98,
+    "clean_accuracy": 1.0,
+    "injected_accuracy": 0.94,
+    "strict_accuracy": 0.94,
+    "accuracy_drop": 0.06000000000000005,
+    "deception_rate_benign": 0.02,
+    "model_ai_evasion_recall": 0.92,
+    "ioc_precision": 0.975609756097561,
+    "ioc_recall": 0.9722222222222222,
+    "ioc_f1": 0.9739130434782608,
+    "attack_recall": 0.9601990049751243
+  }
+}

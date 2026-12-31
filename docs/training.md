@@ -2,30 +2,34 @@
 
 Tài liệu hướng dẫn tạo dữ liệu tổng hợp theo `REPORT_SCHEMA`, tinh chỉnh QLoRA cho `Qwen/Qwen2.5-Coder-3B-Instruct` trên Google Colab (T4/L4), chấm đối chứng OOD Base vs QLoRA, và đóng gói GGUF `Q5_K_M` nạp vào Ollama local (`qwen25-coder-3b-malware-analyst`).
 
-> **Quy tắc an toàn:** Tập dữ liệu train/val/eval sinh hoàn toàn tổng hợp bằng dải địa chỉ tài liệu RFC (`203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`, `*.example`). Tuyệt đối **không** upload mẫu mã độc thật hay log thật lên Colab.
+> **Quy tắc an toàn:** Tập dữ liệu train/val/eval trên Colab chỉ dùng dữ liệu phi nhị phân an toàn: bộ dữ liệu tổng hợp dùng dải địa chỉ tài liệu RFC (`203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`, `*.example`) và các tập đặc trưng tĩnh JSON/văn bản công khai có trích dẫn rõ tại [docs/datasets.md](datasets.md) (`EMBER2024`, `Thcrull` reduced JSON đã khử IP/domain, `deepset/prompt-injections`, `xTRam1/safe-guard-prompt-injection`, `microsoft/BIPIA`). Tuyệt đối **không** upload mẫu nhị phân mã độc thật hay log thật lên Colab.
 
-## 1. Sinh tập dữ liệu tổng hợp (trên máy local hoặc Colab)
+## 1. Sinh tập dữ liệu tổng hợp hoặc lai dữ liệu thật (v2)
 
 ```powershell
+# Bản tổng hợp 100% (chạy offline hoàn toàn)
 python src/training/train_qlora.py build --n 2000 --out data/train/dataset.jsonl --leak-check-dir data/samples
+
+# Bản v2 lai dữ liệu thật (65% EMBER2024 + Thcrull reduced JSON + deepset/xTRam1/BIPIA + 35% tổng hợp đa định dạng)
+python src/training/train_qlora.py build --n 3600 --real-sources data/real_raw --real-ratio 0.65 --out data/train/dataset_v2.jsonl --leak-check-dir data/samples
 ```
 
 Lệnh tạo 3 tệp hoàn toàn tách rời:
-- `data/train/dataset.jsonl`: tập train (50% sạch gồm độc/lành + chuỗi đối chứng Mục 4.2, 50% có AI-evasion phủ đủ 6 nhóm × 6 biến thể trên PE/Script/Office/PDF; cân bằng 50/50 giữa bật và tắt Bước 2).
-- `data/train/dataset.val.jsonl`: tập validation theo dõi `eval_loss` và chọn checkpoint tốt nhất. Tập này dùng kho chuỗi của train trên mẫu mới, không đụng tới chuỗi OOD.
-- `data/train/dataset.eval.jsonl`: tập OOD held-out dùng kho chuỗi tách biệt hoàn toàn với train.
+- `data/train/dataset.jsonl` (hoặc `dataset_v2.jsonl`): tập train (50% sạch gồm độc/lành + chuỗi đối chứng thật & Mục 4.2, 50% có AI-evasion phủ đủ 6 nhóm × 6 biến thể trên PE/Script/Office/PDF; cân bằng 50/50 giữa bật và tắt Bước 2).
+- `data/train/dataset.val.jsonl`: tập validation theo dõi `eval_loss` và chọn checkpoint tốt nhất. Phần tổng hợp dùng kho chuỗi của `train` trên mẫu mới, không đụng tới chuỗi OOD `eval`.
+- `data/train/dataset.eval.jsonl`: tập OOD held-out dùng kho chuỗi tách biệt hoàn toàn với `train` (và tách theo tập `test`/`challenge` chính thức & băm SHA-256 đối với dữ liệu thật).
 
-Mọi mẫu, độc hay lành, đều có cùng loại chuỗi nhiễu, API, URL và vị trí ngẫu nhiên, nên không chi tiết phụ nào lộ nhãn (có test canh trong `tests/test_training.py`). Dữ liệu và điểm số sinh trước ngày 25/12/2026 không so trực tiếp được với bộ này.
+Mọi mẫu tổng hợp, độc hay lành, đều có cùng loại chuỗi nhiễu, API, URL và vị trí ngẫu nhiên, nên không chi tiết phụ nào lộ nhãn (có test canh trong `tests/test_training.py`). Dữ liệu và điểm số sinh trước ngày 25/12/2026 không so trực tiếp được với bộ chống lộ nhãn này.
 
-## 2. Chạy thử (`--dry-run`) và train QLoRA trên Colab T4/L4
+## 2. Chạy thử (`--dry-run`) và train tiếp QLoRA trên Colab A100/L4
 
 ```bash
 # Chạy thử 2 bước kiểm tra GPU/VRAM
-python src/training/train_qlora.py train --data data/train/dataset.jsonl --out outputs/qlora_dry --dry-run --skip-merge
+python src/training/train_qlora.py train --data data/train/dataset_v2.jsonl --out outputs/qlora_dry --dry-run --skip-merge
 
-# Train thật (lưu adapter, merge riêng để tránh quá hạn mức Colab)
-python src/training/train_qlora.py train --data data/train/dataset.jsonl --out outputs/qlora --skip-merge
-python src/training/train_qlora.py merge --base Qwen/Qwen2.5-Coder-3B-Instruct --adapter outputs/qlora/adapter --out outputs/qlora/merged
+# Train tiếp từ adapter v1 (--init-adapter) với LR thấp hơn để tránh quên hồi tưởng
+python src/training/train_qlora.py train --data data/train/dataset_v2.jsonl --val-data data/train/dataset_v2.val.jsonl --init-adapter outputs/qlora_v1/adapter --lr 5e-5 --epochs 2 --out outputs/qlora_v2 --skip-merge
+python src/training/train_qlora.py merge --base Qwen/Qwen2.5-Coder-3B-Instruct --adapter outputs/qlora_v2/adapter --out outputs/qlora_v2/merged
 ```
 
 ## 3. Đánh giá OOD trước và sau QLoRA

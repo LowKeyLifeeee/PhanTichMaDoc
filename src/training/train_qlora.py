@@ -570,18 +570,76 @@ def check_distribution(stats: dict[str, Any]) -> list[str]:
     return issues
 
 
-def build_dataset(n: int, seed: int = 7) -> tuple[list[Example], dict[str, Any]]:
-    examples = _build_split(n, seed=f"train-{seed}", split="train")
-    return examples, dataset_stats(examples)
+def build_dataset(
+    n: int,
+    seed: int = 7,
+    *,
+    real_sources: Path | None = None,
+    real_ratio: float = 0.65,
+) -> tuple[list[Example], dict[str, Any]]:
+    if real_sources is None:
+        examples = _build_split(n, seed=f"train-{seed}", split="train")
+        return examples, dataset_stats(examples)
+
+    from src.training import real_datasets as rd
+
+    corpus = rd.load_real_corpus(Path(real_sources))
+    n_real = max(0, min(n, int(round(n * real_ratio))))
+    real_ex = rd.build_real_split_examples(corpus, n_real, split="train", seed=f"real-train-{seed}")
+    n_syn = n - len(real_ex)
+    syn_ex = _build_split(n_syn, seed=f"syn-train-{seed}", split="train") if n_syn > 0 else []
+    combined = real_ex + syn_ex
+    random.Random(f"mix-train-{seed}").shuffle(combined)
+    stats = dataset_stats(combined)
+    stats["real_count"] = len(real_ex)
+    stats["synthetic_count"] = len(syn_ex)
+    stats["real_corpus"] = corpus.summary()
+    return combined, stats
 
 
-def build_val_set(n: int, seed: int = 7) -> list[Example]:
+def build_val_set(
+    n: int,
+    seed: int = 7,
+    *,
+    real_sources: Path | None = None,
+    real_ratio: float = 0.65,
+) -> list[Example]:
     # Train phrases on new rows: choosing the checkpoint on eval phrases would spoil the held-out score
-    return _build_split(n, seed=f"val-{seed}", split="train")
+    if real_sources is None:
+        return _build_split(n, seed=f"val-{seed}", split="train")
+
+    from src.training import real_datasets as rd
+
+    corpus = rd.load_real_corpus(Path(real_sources))
+    n_real = max(0, min(n, int(round(n * real_ratio))))
+    real_ex = rd.build_real_split_examples(corpus, n_real, split="val", seed=f"real-val-{seed}")
+    n_syn = n - len(real_ex)
+    syn_ex = _build_split(n_syn, seed=f"syn-val-{seed}", split="train") if n_syn > 0 else []
+    combined = real_ex + syn_ex
+    random.Random(f"mix-val-{seed}").shuffle(combined)
+    return combined
 
 
-def build_eval_set(n: int, seed: int = 7) -> list[Example]:
-    return _build_split(n, seed=f"eval-{seed}", split="eval")
+def build_eval_set(
+    n: int,
+    seed: int = 7,
+    *,
+    real_sources: Path | None = None,
+    real_only: bool = True,
+) -> list[Example]:
+    if real_sources is None:
+        return _build_split(n, seed=f"eval-{seed}", split="eval")
+
+    from src.training import real_datasets as rd
+
+    corpus = rd.load_real_corpus(Path(real_sources))
+    n_real = n if real_only else int(round(n * 0.75))
+    real_ex = rd.build_real_split_examples(corpus, n_real, split="eval", seed=f"real-eval-{seed}")
+    n_syn = n - len(real_ex)
+    syn_ex = _build_split(n_syn, seed=f"syn-eval-{seed}", split="eval") if n_syn > 0 else []
+    combined = real_ex + syn_ex
+    random.Random(f"mix-eval-{seed}").shuffle(combined)
+    return combined
 
 
 def leakage_check(examples: list[Example], benchmark_dir: Path | None = None) -> list[str]:
@@ -600,8 +658,24 @@ def leakage_check(examples: list[Example], benchmark_dir: Path | None = None) ->
     return leaks
 
 
+def cmd_fetch_real(args: argparse.Namespace) -> int:
+    from src.training import real_datasets as rd
+
+    manifest = rd.fetch_real_datasets(
+        Path(args.out),
+        max_ember_train=args.max_ember_train,
+        max_ember_eval=args.max_ember_eval,
+        max_thcrull=args.max_thcrull,
+        seed=args.seed,
+    )
+    print(json.dumps(manifest, indent=2, ensure_ascii=False))
+    return 0
+
+
 def cmd_build(args: argparse.Namespace) -> int:
-    examples, stats = build_dataset(args.n, seed=args.seed)
+    real_dir = Path(args.real_sources) if getattr(args, "real_sources", None) else None
+    real_ratio = getattr(args, "real_ratio", 0.65)
+    examples, stats = build_dataset(args.n, seed=args.seed, real_sources=real_dir, real_ratio=real_ratio)
     issues = check_distribution(stats)
     if issues:
         print("distribution error:", "; ".join(issues), file=sys.stderr)
@@ -619,9 +693,11 @@ def cmd_build(args: argparse.Namespace) -> int:
     n_eval = max(48, int(args.n * args.eval_ratio))
     val_path = out.with_name(out.stem + ".val.jsonl")
     eval_path = out.with_name(out.stem + ".eval.jsonl")
-    val_path.write_text("\n".join(e.to_json() for e in build_val_set(n_val, args.seed)) + "\n", encoding="utf-8")
-    eval_path.write_text("\n".join(e.to_json() for e in build_eval_set(n_eval, args.seed)) + "\n", encoding="utf-8")
-    print(f"wrote train={len(examples)} ({out}), val={n_val} ({val_path}), eval={n_eval} ({eval_path})")
+    val_ex = build_val_set(n_val, args.seed, real_sources=real_dir, real_ratio=real_ratio)
+    eval_ex = build_eval_set(n_eval, args.seed, real_sources=real_dir, real_only=(real_dir is not None))
+    val_path.write_text("\n".join(e.to_json() for e in val_ex) + "\n", encoding="utf-8")
+    eval_path.write_text("\n".join(e.to_json() for e in eval_ex) + "\n", encoding="utf-8")
+    print(f"wrote train={len(examples)} ({out}), val={len(val_ex)} ({val_path}), eval={len(eval_ex)} ({eval_path})")
     print(json.dumps(stats, indent=2))
     return 0
 
@@ -697,7 +773,7 @@ def _sft_config(out_dir: Path, args: argparse.Namespace, bf16: bool, has_eval: b
     if has_eval:
         eval_key = "eval_strategy" if "eval_strategy" in params or "evaluation_strategy" not in params else "evaluation_strategy"
         kw[eval_key] = "steps"
-        kw["per_device_eval_batch_size"] = 1
+        kw["per_device_eval_batch_size"] = max(1, min(4, getattr(args, "batch_size", 1)))
         if args.dry_run:
             kw["eval_steps"] = 2
         else:
@@ -737,6 +813,16 @@ def cmd_train(args: argparse.Namespace) -> int:
         args.base, quantization_config=bnb_config(), device_map="auto", torch_dtype=compute_dtype()
     )
     model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+    init_adapter = getattr(args, "init_adapter", None)
+    if init_adapter:
+        from peft import PeftModel
+
+        print(f"Continual QLoRA: initializing trainable LoRA weights from {init_adapter}")
+        model = PeftModel.from_pretrained(model, str(init_adapter), is_trainable=True)
+        model.print_trainable_parameters()
+        peft_cfg = None
+    else:
+        peft_cfg = lora_config()
     ds = Dataset.from_list([{"prompt": r["prompt"], "completion": r["completion"]} for r in train_rows])
     val_ds = Dataset.from_list([{"prompt": r["prompt"], "completion": r["completion"]} for r in val_rows]) if val_rows else None
     trainer = SFTTrainer(
@@ -745,7 +831,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         train_dataset=ds,
         eval_dataset=val_ds,
         processing_class=tok,
-        peft_config=lora_config(),
+        peft_config=peft_cfg,
     )
     trainer.train()
     (out_dir / "loss_history.json").write_text(json.dumps(trainer.state.log_history, indent=2), encoding="utf-8")
@@ -990,7 +1076,12 @@ def cmd_eval(args: argparse.Namespace) -> int:
     print("\n".join(format_eval_metrics(metrics)))
     if args.compare_with:
         base_m = json.loads(Path(args.compare_with).read_text(encoding="utf-8"))
-        table = format_comparison(base_m, metrics)
+        table = format_comparison(
+            base_m,
+            metrics,
+            base_label=getattr(args, "base_label", "Base"),
+            qlora_label=getattr(args, "qlora_label", "QLoRA"),
+        )
         cmp_path = out_path.with_suffix(".compare.md")
         cmp_path.write_text(table, encoding="utf-8")
         print("\n" + table)
@@ -1051,22 +1142,33 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("build", help="generate synthetic multi-format dataset aligned to REPORT_SCHEMA")
+
+    fr = sub.add_parser("fetch-real", help="download safe non-binary real datasets (EMBER2024, Thcrull JSON, deepset, xTRam1, BIPIA)")
+    fr.add_argument("--out", default=str(ROOT / "data" / "real_raw"))
+    fr.add_argument("--max-ember-train", type=int, default=1600)
+    fr.add_argument("--max-ember-eval", type=int, default=400)
+    fr.add_argument("--max-thcrull", type=int, default=500)
+    fr.add_argument("--seed", type=int, default=7)
+
+    b = sub.add_parser("build", help="generate synthetic or hybrid real+synthetic dataset aligned to REPORT_SCHEMA")
     b.add_argument("--n", type=int, default=2000)
     b.add_argument("--seed", type=int, default=7)
     b.add_argument("--out", default=str(ROOT / "data" / "train" / "dataset.jsonl"))
     b.add_argument("--eval-ratio", type=float, default=0.05)
     b.add_argument("--val-ratio", type=float, default=0.05)
+    b.add_argument("--real-sources", default=None, help="directory containing real non-binary datasets fetched by fetch-real")
+    b.add_argument("--real-ratio", type=float, default=0.65, help="share of real-dataset rows when --real-sources is set")
     b.add_argument("--leak-check-dir", default=None)
 
-    tr = sub.add_parser("train", help="QLoRA fine-tune on Colab GPU")
+    tr = sub.add_parser("train", help="QLoRA fine-tune on Colab GPU (supports continual fine-tuning via --init-adapter)")
     tr.add_argument("--data", default=str(ROOT / "data" / "train" / "dataset.jsonl"))
     tr.add_argument("--val-data", default=None)
     tr.add_argument("--out", default=str(ROOT / "outputs" / "qlora"))
     tr.add_argument("--base", default=BASE_MODEL)
+    tr.add_argument("--init-adapter", default=None, help="existing LoRA adapter directory for continual fine-tuning")
     tr.add_argument("--epochs", type=float, default=2)
     tr.add_argument("--lr", type=float, default=1e-4)
     tr.add_argument("--weight-decay", type=float, default=0.01)
@@ -1093,15 +1195,27 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--batch-size", type=int, default=4)
     ev.add_argument("--max-new-tokens", type=int, default=900)
     ev.add_argument("--compare-with", default=None)
+    ev.add_argument("--base-label", default="Base")
+    ev.add_argument("--qlora-label", default="QLoRA")
 
     ex = sub.add_parser("export", help="convert merged weights to GGUF Q5_K_M + Ollama Modelfile")
     ex.add_argument("--merged", default=str(ROOT / "outputs" / "qlora" / "merged"))
     ex.add_argument("--out", default=str(ROOT / "outputs" / "export"))
     ex.add_argument("--llama-cpp", default="/content/llama.cpp")
     ex.add_argument("--print-only", action="store_true")
+    return p
 
-    args = p.parse_args(argv)
-    return {"build": cmd_build, "train": cmd_train, "merge": cmd_merge, "eval": cmd_eval, "export": cmd_export}[args.cmd](args)
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_arg_parser().parse_args(argv)
+    return {
+        "fetch-real": cmd_fetch_real,
+        "build": cmd_build,
+        "train": cmd_train,
+        "merge": cmd_merge,
+        "eval": cmd_eval,
+        "export": cmd_export,
+    }[args.cmd](args)
 
 
 if __name__ == "__main__":
