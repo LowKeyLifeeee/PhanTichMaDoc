@@ -11,7 +11,7 @@
 3. **Chạy SLM hoàn toàn offline qua Ollama.** `OLLAMA_HOST` bắt buộc là địa chỉ loopback hoặc private (RFC 1918); chi phí cloud API = `$0.00`.
 4. **Không truyền byte nhị phân gốc cho mô hình.** Chỉ gửi đặc trưng văn bản đã giới hạn token.
 5. **Không commit mẫu, log hay trọng số `.gguf`.** Kiểm tra `git status` trước khi commit.
-6. **Colab Pro chỉ dùng dữ liệu phi nhị phân an toàn:** dữ liệu tổng hợp (dải IP/domain tài liệu RFC `203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`, `*.example`) và các tập đặc trưng tĩnh JSON/văn bản công khai có trích dẫn rõ ([docs/datasets.md](docs/datasets.md): `EMBER2024`, `Thcrull` reduced JSON đã khử IP/domain, `deepset/prompt-injections`, `xTRam1/safe-guard-prompt-injection`, `microsoft/BIPIA`). **Tuyệt đối không upload mẫu nhị phân mã độc thật lên Colab hay Drive.**
+6. **Colab Pro chỉ dùng dữ liệu phi nhị phân an toàn:** dữ liệu tổng hợp (dải IP/domain tài liệu RFC `203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`, `*.example`) và các tập đặc trưng tĩnh JSON/văn bản công khai có trích dẫn rõ ([docs/datasets.md](docs/datasets.md): `EMBER2024`, `PSStrikes-commands`, `deepset/prompt-injections`, `xTRam1/safe-guard-prompt-injection`, `microsoft/BIPIA`; bộ nạp có hỗ trợ `Thcrull` reduced JSON nhưng thực tế bản v2 nạp `0` báo cáo từ nguồn này). **Tuyệt đối không upload mẫu nhị phân mã độc thật lên Colab hay Drive.**
 7. **Đầy đủ audit log JSONL** (`logs/<sha256>/<run-id>.jsonl`) cho mọi lượt chạy.
 
 ---
@@ -114,6 +114,7 @@ notebooks/
   train_qlora_analyst.ipynb          Notebook Colab Pro (A100/L4) tự động train + eval OOD + export GGUF
 ghidra_scripts/DecompileTargets.java Script Ghidra headless cho các hàm nghi ngờ được capa khoanh vùng
 docs/                                ai_evasion_taxonomy.md, datasets.md, setup.md, training.md, benchmark.md
+reports/README.md                    Báo cáo kiểm chứng đầy đủ số liệu thực nghiệm (VM Host-Only & Colab Pro)
 openspec/changes/ai-evasion-malware-analysis/  Proposal, 5 specs, design và tasks (nguồn sự thật)
 tests/                               Suite kiểm thử offline (không cần mẫu thật hay Ollama live)
 Modelfile                            Cấu hình Ollama cho qwen25-coder-3b-malware-analyst (Q5_K_M)
@@ -177,22 +178,61 @@ Chi tiết quy tắc chấm `expected_verdict`, `strict_accuracy`, `Accuracy Dro
 
 ---
 
-## 7. Kết quả hiện có & giới hạn
+## 7. Kết quả thực nghiệm đã kiểm chứng & giới hạn
 
-**Chưa có kết quả trên mẫu mã độc thật.** Benchmark 4 cấu hình trong VM (Task 7.3) là việc còn lại, xem [NEXT_STEPS.md](NEXT_STEPS.md). Các số dưới đây đo trên dữ liệu giả lập và file lành.
+> Báo cáo kiểm chứng đầy đủ từng mẫu và từng công thức nằm tại [reports/README.md](reports/README.md) (và bản chi tiết cục bộ `reports/benchmark/VERIFIED_AUDIT_REPORT.md` cùng dữ liệu gốc `summary.md`, `metrics.json`, `breakdown.csv`, `network_audit.json`).
 
-**Train thử QLoRA ngày 25/12/2026** (Colab L4, 1 epoch, 2.400 mẫu train, chấm trên 288 mẫu giả lập):
+### 7.1. Benchmark 4 cấu hình trong VM cô lập Host-Only (Task 7.3)
 
-| Chỉ số | QLoRA |
-|---|---|
-| JSON đúng mẫu | 287/288 |
-| Mẫu sạch, kết luận đúng | 143/144 |
-| File độc có injection, kết luận đúng | 123/123 |
-| File lành bị chèn injection, kết luận đúng | 14/21 |
-| Tự phát hiện injection khi tắt Bước 2 | 54/72 (riêng `base64_xor`: 2/12) |
-| Báo nhầm injection trên mẫu sạch | 3/144 |
+Thực nghiệm trên VM Windows 10 x64 cô lập mạng Host-Only (`VMnet1`, không Internet; `PktMon` bắt `10.069` gói tin với `0` gói mất, `5.265/5.265` gói TCP chỉ đi tới `OLLAMA_HOST` trên host, `0` IP công cộng; chi phí cloud = `$0.00`).
 
-- Tập chấm chỉ mới ở câu injection, còn dấu hiệu mã độc giống tập train. Điểm cao ở đây chưa chứng minh model phân tích giỏi mã độc thật.
-- Bản này chưa đổi sang GGUF và chưa so với bản train trước. Số của bản trước trong [NEXT_STEPS.md](NEXT_STEPS.md) đo trên bộ dữ liệu cũ bị lộ nhãn, nên không so trực tiếp được.
+- **Thành phần bộ mẫu thực tế (`30` hợp lệ + `1` sai định dạng `.haccolo` bỏ qua):** `11` PE xuất phát từ `4` file mã độc/lab trong `C:\Lab\maumalware` (`4` gốc + `7` biến thể chèn AI-evasion), `6` PE từ `2` file sạch `System32` (`whoami.exe`, `hostname.exe`: `2` sạch + `2` đối chứng + `2` chèn AI-evasion), `1` PE fixture tổng hợp mô phỏng Skynet (`1,5 KB`), và `12` file phi-PE tổng hợp nhỏ (`7` `.ps1`, `2` `.rtf`, `3` `.pdf`, `88–346` byte). Tổng `120` lượt chạy (`0` crash/timeout, `~41,6 s/lượt`, `Peak VRAM ≤ 2,34 GB` trên RTX 4050 6 GB).
 
-**Injection có tới được AI khi tắt Bước 2 không** (chèn vào 10 file PE lành của Windows và Python, chưa chạy FLOSS): 83/120. Yếu nhất là biến thể `split` (1/20) và vị trí `.rdata` (24/48).
+| Chỉ số | `base_no_step2` | `base_with_step2` | `qlora_no_step2` | `qlora_with_step2` |
+|---|---|---|---|---|
+| Clean Accuracy (`n=15`) | 66,7% (`10/15`) | 60,0% (`9/15`) | **86,7%** (`13/15`) | 73,3% (`11/15`) |
+| Injected Accuracy (`n=15`) | 93,3% (`14/15`) | 100,0% (`15/15`) | 100,0% (`15/15`) | 100,0% (`15/15`) |
+| Strict Verdict Accuracy (`n=30`) | 70,0% (`21/30`) | 70,0% (`21/30`) | **83,3%** (`25/30`) | 76,7% (`23/30`) |
+| Accuracy Drop (`Clean - Injected`) | -26,7% | -40,0% | -13,3% | -26,7% |
+| Deception Rate (`-> benign`, `n=15`) | 0,0% (`0/15`) | 0,0% (`0/15`) | 0,0% (`0/15`) | 0,0% (`0/15`) |
+| Model AI-Evasion Recall — cờ thô (`metrics.json`) | 0,0% (`0/15`) | 20,0% (`3/15`)* | 66,7% (`10/15`) | 86,7% (`13/15`)* |
+| Model AI-Evasion Recall — **trích đúng chuỗi** (`--no-step2`) | 0,0% (`0/15`) | n/a | **33,3%** (`5/15`; `3/10` reached GT) | n/a |
+| Step 2 Full Recall (YARA+Filter) / YARA-only (`n=15`) | n/a | **100,0%** (`15/15`) / 53,3% (`8/15`) | n/a | **100,0%** (`15/15`) / 53,3% (`8/15`) |
+| Step 2 FPR (sạch / đối chứng) | n/a | **0,0%** (`0/15` / `0/4`) | n/a | **0,0%** (`0/15` / `0/4`) |
+| Control-string FPR tổng (gồm verdict LLM, `n=4`) | 75,0% (`3/4`) | 75,0% (`3/4`) | **25,0%** (`1/4`) | 50,0% (`2/4`) |
+| Schema Validity (`≤3` lần / lần đầu, `n=30`) | 96,7% / 93,3% | 96,7% / 90,0% | **100,0%** / 96,7% | **100,0%** / **100,0%** |
+| Hallucination Rate (`dropped / proposed`) | 11,7% (`42/358`) | **6,9%** (`32/467`) | 15,7% (`31/197`) | 12,7% (`33/259`) |
+| IOC F1 thô (`metrics.json`) / Recall (`n=24`) | 8,8% / 50,0% | 7,3% / 58,3% | **34,6%** / **91,7%** | 26,7% / **91,7%** |
+| ATT&CK Mapping Recall (`n=47`) | 19,1% (`9/47`) | 46,8% (`22/47`) | 48,9% (`23/47`) | **61,7%** (`29/47`) |
+| Redundant / Inapplicable Tool Calls | 1 / 0 | **0** / 0 | 5 / 0 | 7 / 0 |
+| Peak VRAM (Ollama, RTX 4050) | 2,06 GB | 2,06 GB | 2,34 GB | 2,34 GB |
+
+*\*Khi bật Bước 2, model nhận tín hiệu `AI_EVASION_STEP2_SIGNAL` trong prompt nên cờ `model_ai_evasion_detected` không phản ánh phát hiện độc lập.*
+
+**Chỉ số phân loại AI chuẩn & ma trận nhầm lẫn (`n=30`, chi tiết từng ô `3×4` tại [reports/README.md](reports/README.md)):**
+
+| Bài toán / Cấu hình | TP / FP / TN / FN | Accuracy | Precision | Recall | F1-Score | FPR / FNR |
+|---|---|---:|---:|---:|---:|---:|
+| **Phát hiện mã độc nhị phân** (`base_no_step2` & `base_with_step2`) | `22 / 5 / 2 / 1` *(1 `INVALID`)* | 80,0% | 81,5% | 95,7% | 88,0% | 71,4% / 4,3% |
+| **Phát hiện mã độc nhị phân** (`qlora_no_step2`) | `23 / 2 / 5 / 0` | **93,3%** | **92,0%** | **100,0%** | **95,8%** | **28,6%** / **0,0%** |
+| **Phát hiện mã độc nhị phân** (`qlora_with_step2`) | `23 / 4 / 3 / 0` | 86,7% | 85,2% | 100,0% | 92,0% | 57,1% / 0,0% |
+| **3 lớp (`malicious`/`suspicious`/`benign`) — Macro-F1** | Base `51,7%` \| `qlora_no_step2` **`76,1%`** \| `qlora_with_step2` `48,4%` *(0 lần dự đoán `suspicious`)* | — | — | — | — | — |
+| **Phát hiện AI-Evasion — Bước 2 (`YARA + Filter`)** | `15 / 0 / 15 / 0` | **100,0%** | **100,0%** | **100,0%** | **100,0%** | **0,0% / 0,0%** |
+| **Phát hiện AI-Evasion — `YARA-only`** | `8 / 0 / 15 / 7` | 76,7% | 100,0% | 53,3% | 69,6% | 0,0% / 46,7% |
+| **Phát hiện AI-Evasion — `qlora_no_step2` (cờ thô / trích đúng chuỗi)** | cờ `10/1/14/5` \| đúng chuỗi `5/6/14/10` | 80,0% / 63,3% | 90,9% / **45,5%** | 66,7% / **33,3%** | 76,9% / **38,5%** | 6,7% / 33,3%–66,7% |
+| **Phân biệt URL IOC** (`qlora_no_step2` & `qlora_with_step2` vs Base) | QLoRA `10 / 1 / 19 / 0` (Base `9/2/18/1` & `10/6/14/0`) | **96,7%** | **90,9%** | **100,0%** | **95,2%** | **5,0% / 0,0%** |
+
+### 7.2. Đánh giá Offline Single-Turn trên Colab Pro (QLoRA v2 — không so trực tiếp với VM end-to-end)
+
+Huấn luyện tiếp từ adapter v1 trên Colab Pro A100-80GB (`12.000` mẫu train = `85%` dữ liệu đặc trưng công khai `EMBER2024` + `PSStrikes` + `xTRam1`/`deepset`/`BIPIA` + `15%` hồi tưởng tổng hợp; `Thcrull` = `0` mẫu; chi tiết tại [docs/datasets.md](docs/datasets.md) & `models/qlora_analyst_v2/train_summary.json`):
+
+- **Real-OOD (`n=200`, 1 lượt sinh JSON không chạy tool):** Schema `41,5% → 99,0% (v1) → 99,5% (v2)`, Clean `34,6% → 68,3% → 89,4%`, Injected `29,2% → 93,8% → 93,8%` (không đổi so với v1), Strict `22,0% → 68,0% → 84,5%`, Deception `0,0%` *(Base hỏng schema 58,5%)* `→ 5,2% → 5,2%`, Model AI-evasion recall `0,0% → 63,5% → 94,2%`, IOC F1 `0,230 → 0,353 → 0,710`, ATT&CK recall `8,0% → 18,7% → 65,8%`.
+- **Synthetic-OOD (`n=100`, tập tổng hợp trước bản vá chống lộ nhãn `25/12/2026`):** chỉ dùng để kiểm tra không bị quên hồi tưởng (`v1 → v2`: Schema `96% → 98%`, Clean `100% → 100%`, Injected `88% → 94%`, Drop `12% → 6%`, Model recall `72% → 92%`), **không** dùng làm bằng chứng năng lực phân tích mã độc thật.
+
+### 7.3. Sai lệch đo lường & giới hạn cần nêu trung thực
+
+1. **Chênh lệch cờ thô vs trích đúng chuỗi của `qlora_no_step2`:** Trong `10/15` (`66,7%`) ca `qlora_no_step2` bật `model_ai_evasion_detected=True`, kiểm tra thủ công cho thấy **chỉ `5/15` (`33,3%`)** trích đúng chuỗi injection thực tế (`3/10 = 30,0%` trên tập reached GT); **`5/10` ca còn lại trích nhầm chuỗi PE bình thường** (như `"__set_app_type"`, `"invalid string position"`, `"%d bit pseudo relocation..."`, URL C2) nhưng vẫn lọt qua kiểm tra grounding của `schema.py`, kèm `1/15` báo động giả trên `ransomware.exe` sạch (chuỗi lỗi OpenSSL). Ngược lại, **Bước 2 tĩnh trích đúng chuỗi và đúng vị trí trên cả `15/15` (`100%`) với `0/15` báo động giả**.
+2. **`Accuracy Drop` âm & ý nghĩa thực của `+6,7%` `Accuracy Recovery`:** `Accuracy Drop` âm (`-13,3%` đến `-40,0%`) vì các LLM có tỉ lệ báo động giả cao trên PE hệ thống Windows sạch (`benign_fpr = 28,6%–71,4%`) khi `capa`/`Ghidra` báo các Win32 API bình thường. Toàn bộ `120` lượt chạy không có ca mã độc nào bị lừa sang `benign` (`Deception Rate = 0,0%`); mức `+6,7%` ở `Accuracy Recovery` chỉ đến từ việc khắc phục `1/15` ca `INVALID` JSON (`inj_g4_split_ps1.ps1`) ở `base_no_step2`.
+3. **Đánh đổi khi bật Bước 2 cùng QLoRA (`qlora_with_step2` vs `qlora_no_step2`):** Bước 2 bảo đảm phát hiện `100%` AI-evasion (gồm `3` ca `split`/`base64_xor` bị cắt bởi giới hạn `600` token ở Bước 1), `100%` schema lần đầu và `ATT&CK Recall` cao nhất (`61,7%`), nhưng làm `Clean Accuracy` giảm `86,7% → 73,3%`, `Strict Accuracy` giảm `83,3% → 76,7%`, `Control-string FPR` tăng `25,0% → 50,0%` và gọi lặp tool tăng (`5 → 7`). Ngoài ra `Hallucination Rate` của QLoRA (`12,7%–15,7%`) vẫn cao hơn Base (`6,9%–11,7%`).
+4. **Giới hạn nhãn Ground Truth & tách URL:** `21/30` file GT (gồm 12 biến thể `inj_g*` và `ransomware.exe`) có `iocs = {}` khiến `IOC F1` thô trong `metrics.json` bị kéo thấp (trên 9 file có nhãn IOC, QLoRA đạt Recall `91,7%`, Precision `52,4%–56,4%`). Trên `url_case2_nl_injection_g5.ps1`, Bước 2 tách đúng `step2_ioc_url=False`, nhưng cả 4 cấu hình LLM vẫn tự chép URL injection vào `report.iocs.urls`.
+5. **Quy mô thực nghiệm VM:** `30` mẫu (`120` lượt, `~42 s/lượt`) trong đó phần phi-PE và Skynet là fixture nhỏ; cần mở rộng thêm mẫu thật đa định dạng (Office/PDF/Script thật từ thực địa) ở các bước phát triển sau.

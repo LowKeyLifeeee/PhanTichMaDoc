@@ -48,6 +48,8 @@
 
 Nguồn: `base_eval.json`, `eval_metrics.json`, `eval_metrics.compare.md`.
 
+> **Lưu ý chống diễn giải quá mức:** Tập Synthetic-OOD `n = 100` này được sinh ngày `24/12/2026` **trước** bản vá chống lộ nhãn ngày `25/12/2026` (xem `docs/training.md`) và chỉ đo single-turn JSON không chạy công cụ phân tích tĩnh thật. Các chỉ số cao ở bảng này không dùng để kết luận hiệu năng trên mã độc thật; xem số liệu thực nghiệm đầy đủ trong VM tại [reports/README.md](../../reports/README.md).
+
 | Chỉ số | Base (`Qwen2.5-Coder-3B`) | QLoRA (`qwen25-coder-3b-malware-analyst`) | Chênh lệch (Delta) |
 |---|---:|---:|---:|
 | **Schema validity rate (`REPORT_SCHEMA`)** | `41,0%` (`0.410`) | **`96,0%` (`0.960`)** | **`+55,0%`** |

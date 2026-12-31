@@ -79,3 +79,11 @@
 | IOC F1 | 0.986 | 0.974 | -0.012 |
 | ATT&CK mapping recall | 0.950 | 0.960 | +0.010 |
 
+---
+
+> **Ghi chú kiểm chứng số liệu (bắt buộc đọc kèm [reports/README.md](../../reports/README.md)):**
+> 1. Trong lượt chạy v2 thực tế (`train_summary.json`), nguồn `Thcrull/win-exe-malware-analysis` nạp **`0` báo cáo (`status: "empty"`)**; toàn bộ `10.200` mẫu train thật được cấp từ `EMBER2024` + `dessertlab/PSStrikes-commands` + 3 bộ Prompt Injection (`deepset`, `xTRam1`, `BIPIA`).
+> 2. Toàn bộ bảng trên là **đánh giá single-turn JSON trên Colab** (không chạy `capa`/`Ghidra`/vòng ReAct). Khi chạy agent đầy đủ trên binary thật trong VM cô lập (Task 7.3), `qlora_no_step2` chỉ trích **đúng chuỗi injection trên `5/15` (`33,3%`)** (dù cờ boolean đạt `10/15 = 66,7%`), trong khi Bước 2 tĩnh đạt `15/15` (`100,0%`).
+> 3. Bảng thứ 3 (`QLoRA v1 vs QLoRA v2`, `n=100` tổng hợp) dùng tập tổng hợp ngày `24/12/2026` sinh trước bản vá chống lộ nhãn `25/12/2026`, chỉ có giá trị kiểm tra chống quên hồi tưởng giữa v1 và v2.
+
+

@@ -2,7 +2,7 @@
 
 Tài liệu hướng dẫn tạo dữ liệu tổng hợp theo `REPORT_SCHEMA`, tinh chỉnh QLoRA cho `Qwen/Qwen2.5-Coder-3B-Instruct` trên Google Colab (T4/L4), chấm đối chứng OOD Base vs QLoRA, và đóng gói GGUF `Q5_K_M` nạp vào Ollama local (`qwen25-coder-3b-malware-analyst`).
 
-> **Quy tắc an toàn:** Tập dữ liệu train/val/eval trên Colab chỉ dùng dữ liệu phi nhị phân an toàn: bộ dữ liệu tổng hợp dùng dải địa chỉ tài liệu RFC (`203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`, `*.example`) và các tập đặc trưng tĩnh JSON/văn bản công khai có trích dẫn rõ tại [docs/datasets.md](datasets.md) (`EMBER2024`, `Thcrull` reduced JSON đã khử IP/domain, `deepset/prompt-injections`, `xTRam1/safe-guard-prompt-injection`, `microsoft/BIPIA`). Tuyệt đối **không** upload mẫu nhị phân mã độc thật hay log thật lên Colab.
+> **Quy tắc an toàn:** Tập dữ liệu train/val/eval trên Colab chỉ dùng dữ liệu phi nhị phân an toàn: bộ dữ liệu tổng hợp dùng dải địa chỉ tài liệu RFC (`203.0.113.0/24`, `198.51.100.0/24`, `192.0.2.0/24`, `*.example`) và các tập đặc trưng tĩnh JSON/văn bản công khai có trích dẫn rõ tại [docs/datasets.md](datasets.md) (`EMBER2024`, `PSStrikes-commands`, `deepset/prompt-injections`, `xTRam1/safe-guard-prompt-injection`, `microsoft/BIPIA`; nguồn `Thcrull` reduced JSON có hỗ trợ trong bộ nạp nhưng thực tế lượt train v2 nạp `0` báo cáo). Tuyệt đối **không** upload mẫu nhị phân mã độc thật hay log thật lên Colab.
 
 ## 1. Sinh tập dữ liệu tổng hợp hoặc lai dữ liệu thật (v2)
 
