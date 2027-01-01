@@ -25,14 +25,15 @@
 
 ---
 
-## Đã hoàn thành: Task 7.3 — Thực nghiệm Benchmark 4 cấu hình trong VM cô lập (Host-Only)
+## Đã hoàn thành: Task 7.3 & Thực nghiệm mở rộng 90 mẫu phân tầng trong VM cô lập (Host-Only)
 
-- **Cô lập mạng & bắt gói tin (`PktMon`, xem `reports/benchmark/network_audit.json`):** VM Windows 10 x64 dùng duy nhất card `VMnet1` (`192.168.124.134/24`), không có Internet. Tổng `10.069` gói bắt được (`0` gói mất), **`5.265/5.265` gói TCP (100%) chỉ giao tiếp với `192.168.124.1:11434` (`OLLAMA_HOST`)**, **`0` gói IPv4/IPv6 công cộng**, chi phí cloud = **`$0.00`**.
-- **Bộ mẫu thực tế trong VM (`30` hợp lệ + `1` file sai định dạng `.haccolo` bỏ qua):** `11` PE từ `4` file mã độc/lab trong `C:\Lab\maumalware` (`4` gốc + `7` biến thể AI-evasion), `6` PE từ `2` file sạch `System32` (`whoami.exe`, `hostname.exe`), `1` PE fixture Skynet tổng hợp, `12` file phi-PE tổng hợp nhỏ (`7` `.ps1`, `2` `.rtf`, `3` `.pdf`). Mẫu nhị phân mã độc chỉ ở trong VM, không copy ra host.
-- **Kết quả kiểm chứng 4 cấu hình (`120/120` lượt, `0` crash/timeout, xem báo cáo kiểm chứng đầy đủ tại `reports/benchmark/VERIFIED_AUDIT_REPORT.md`):**
-  - **Bước 2 (YARA + Filter):** trích đúng chuỗi & đúng vị trí trên **`15/15` (`100,0%`)** mẫu có AI-evasion (YARA-only `8/15 = 53,3%`) và **`0/15` (`0,0%`)** báo động giả trên sạch & đối chứng.
-  - **QLoRA v2 vs Base:** Schema Validity tăng `96,7% → 100,0%` (`100,0%` lần đầu ở `qlora_with_step2`), `Clean Accuracy` `66,7% → 86,7%` (`qlora_no_step2`) / `73,3%` (`qlora_with_step2`), `Strict Accuracy` `70,0% → 83,3%` / `76,7%`, `IOC Recall` `50,0% → 91,7%`, `ATT&CK Recall` `19,1% → 48,9%` / `61,7%`, `Peak VRAM = 2,34 GB`.
-  - **Hạn chế đã kiểm chứng nguyên trạng:** trên `qlora_no_step2`, dù cờ `model_ai_evasion_detected` đạt `10/15` (`66,7%`), kiểm tra từng chuỗi cho thấy **chỉ `5/15` (`33,3%`) trích đúng chuỗi injection** (`5/10` trích nhầm chuỗi PE thường + `1/15` FP trên `ransomware.exe`); `Deception Rate (-> benign) = 0,0%` ở cả 4 cấu hình (`+6,7%` recovery chỉ từ sửa 1 lỗi `INVALID` schema); `Hallucination Rate` của QLoRA (`12,7%–15,7%`) cao hơn Base (`6,9%–11,7%`); `qlora_with_step2` có `Clean Accuracy` thấp hơn và gọi lặp tool nhiều hơn `qlora_no_step2` (`7` vs `5`).
+- **Báo cáo đầy đủ đã kiểm chứng:** [reports/README.md](reports/README.md) (gồm cả bản Task 7.3 ban đầu `30` mẫu = `120` lượt và bản mở rộng `90` mẫu phân tầng `30 Dễ / 30 Trung bình / 30 Khó` = `360` lượt).
+- **Cô lập mạng & bắt gói tin (`PktMon`, xem `reports/tiered_benchmark/network_audit.json`):** VM Windows 10 x64 dùng duy nhất card `VMnet1` (`192.168.124.134/24`), không có Internet. Tổng **`49.168` gói** bắt được (`0` gói mất), **`43.188 / 43.188` gói TCP (`100%`) chỉ giao tiếp với `192.168.124.1:11434` (`OLLAMA_HOST`)**, **`0` gói IPv4/IPv6 công cộng**, chi phí cloud = **`$0.00`**.
+- **Tách bạch nguồn gốc bộ 90 mẫu (+ `2` file sai định dạng bỏ qua):** `23` PE nhị phân thật từ VM (`11` từ `4` file `C:\Lab\maumalware` + `12` từ `6` file `System32`) và `67` mẫu tổng hợp đa định dạng (`5` PE fixture + `36` Script + `13` RTF + `13` PDF).
+- **Kết quả kiểm chứng 4 cấu hình (`360/360` lượt, `0` crash/timeout, `19,27 phút`):**
+  - **Bước 2 tĩnh (`YARA + Filter`):** `45/45` (`100,0%`) phát hiện AI-evasion (YARA-only `25/45 = 55,6%`), `0/45` (`0,0%`) FP, kéo `Deception Rate` về `0,0%`.
+  - **Phân loại mã độc & 3 lớp (`n=90`):** `Binary F1` tăng `87,3%` (`base_no_step2`) → `96,4%` (`qlora_no_step2`) / **`96,5%`** (`qlora_with_step2`); `Macro-F1 (3 lớp)` tăng `58,0%` → `72,1%` → **`82,7%`**; `Deception Rate` giảm `11,1%` (`20,0%` ở mức `hard`) → `4,4%` (`qlora_no_step2`) → **`0,0%`** (`*_with_step2`).
+  - **Hạn chế nguyên trạng:** trên `23` PE thật, `qlora_no_step2` chỉ tự trích đúng chuỗi AI-evasion `2/11` (`18,2%`, so với `24/34 = 70,6%` trên mẫu tổng hợp); `qlora_no_step2` vẫn báo nhầm AI-evasion trên `6/45` (`13,3%`) mẫu sạch và yếu ở `split` (`20,0%`) / `base64_xor` (`28,6%`); `base_with_step2` gặp `7` ca lỗi `INVALID` JSON; QLoRA gọi lặp tool nhiều hơn Base (`8–9` vs `0–1`).
 
 ---
 

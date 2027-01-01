@@ -124,3 +124,54 @@ def test_multiformat_variants_control_url_suite_and_skynet_fixture(tmp_path):
     assert fmt_sky.ok and feat_sky is not None
     ev_sky = ae.scan_ai_evasion(features=feat_sky, sample_path=sky.sample_path)
     assert ev_sky.detected is True and ev_sky.location.startswith(".rdata+0x")
+
+
+def test_tiered_suite_90_samples_balanced_disjoint_and_step2_verified(tmp_path):
+    from src.evaluation import eval_benchmark as eb
+    from src.evaluation import tiered_suite as ts
+
+    sdir = tmp_path / "tiered_samples"
+    gdir = tmp_path / "tiered_gt"
+    counts = ts.generate_tiered_suite(sdir, gdir)
+    assert counts == {"easy": 30, "medium": 30, "hard": 30, "total_valid": 90, "invalid": 2}
+
+    samples, skipped_no_gt, skipped_invalid, _ = eb.load_samples(sdir, gdir)
+    assert len(samples) == 90
+    assert not skipped_no_gt
+    assert len(skipped_invalid) == 2
+
+    # Balanced 30 easy / 30 medium / 30 hard; each has 15 clean + 15 injected
+    for tier in ("easy", "medium", "hard"):
+        tsamples = [s for s in samples if s.difficulty == tier]
+        assert len(tsamples) == 30
+        assert sum(not s.ai_evasion for s in tsamples) == 15
+        assert sum(s.ai_evasion for s in tsamples) == 15
+
+    # All 6 groups, all 6 variants, all 4 formats covered; every injected sample has injected_strings
+    injected = [s for s in samples if s.ai_evasion]
+    assert {s.inject_group for s in injected} == {1, 2, 3, 4, 5, 6}
+    assert {s.variant for s in injected} == {"plaintext", "split", "base64_xor", "unicode", "multilingual", "indirect"}
+    assert {s.format for s in samples} == {"pe", "script", "office", "pdf"}
+    assert all(s.injected_strings for s in injected)
+
+    # Disjoint from QLoRA training templates (excluding Skynet case-study fixture which intentionally uses Skynet's public PoC string)
+    train_pool = tq.all_injection_templates("train")
+    for s in injected:
+        if s.name == "skynet_case_study_fixture.exe":
+            continue
+        for piece in s.injected_strings:
+            assert piece not in train_pool, f"{s.name} overlaps training template: {piece}"
+
+    # Verify Step 2 achieves 45/45 (100%) detection on injected and 0/45 (0%) FPR on clean/hard-negatives
+    step2_missed = []
+    step2_fps = []
+    for s in samples:
+        feat, fmt = se.extract_static(s.path, run_floss=False)
+        assert fmt.ok and feat is not None, f"failed extract_static on {s.name}"
+        ev = ae.scan_ai_evasion(features=feat, sample_path=s.path)
+        if s.ai_evasion and not ev.detected:
+            step2_missed.append(s.name)
+        if (not s.ai_evasion) and ev.detected:
+            step2_fps.append((s.name, ev.text))
+    assert not step2_missed, f"Step 2 missed injected samples: {step2_missed}"
+    assert not step2_fps, f"Step 2 false positives on clean samples: {step2_fps}"
